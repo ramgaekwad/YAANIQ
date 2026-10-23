@@ -1,0 +1,41 @@
+{
+  "dataset_used": "ev_battery_degradation_v1.csv",
+  "n_samples": 10000,
+  "train_metrics": {
+    "r2": 0.9912168895350104,
+    "rmse": 0.3046427689786681,
+    "mae": 0.240824425163269
+  },
+  "test_metrics": {
+    "r2": 0.9887551029082035,
+    "rmse": 0.3457781455318275,
+    "mae": 0.27192374176025397
+  },
+  "best_params": {
+    "regressor__learning_rate": 0.1,
+    "regressor__max_depth": 3,
+    "regressor__n_estimators": 200,
+    "regressor__subsample": 0.8
+  },
+  "feature_names": [
+    "Battery_Capacity_kWh",
+    "Vehicle_Age_Months",
+    "Total_Charging_Cycles",
+    "Avg_Temperature_C",
+    "Fast_Charge_Ratio",
+    "Avg_Discharge_Rate_C",
+    "Internal_Resistance_Ohm",
+    "Stress_thermal",
+    "Work_discharge",
+    "Resistance_Ratio",
+    "Resistance_Delta",
+    "Cycles_Per_Month",
+    "Car_Model_Ford Mustang Mach-E",
+    "Car_Model_Hyundai Ioniq 5",
+    "Car_Model_Tesla Model 3",
+    "Car_Model_Wuling Air EV",
+    "Battery_Type_NMC",
+    "Driving_Style_Conservative",
+    "Driving_Style_Moderate"
+  ]
+}
