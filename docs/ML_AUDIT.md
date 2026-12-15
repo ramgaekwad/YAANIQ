@@ -136,7 +136,7 @@ These are local [benchmark](../benchmark.py) results, separate from the [saved r
 | [feature_engineering.py](../feature_engineering.py) | Thermal and discharge interactions, resistance features and cycles per month |
 | [benchmark.py](../benchmark.py) | Paired cross-validation and input comparisons without overwriting artifacts |
 | [train_and_evaluate.py](../train_and_evaluate.py) | Training, tuning, plots and serialization |
-| [Notebook](../EV_Battery_Health_Prediction.ipynb) | Exploratory analysis and training |
+| [Visual & retired artifacts archive](ML_ARCHIVE.md) | Summaries of removed EDA/evaluation plots and prototype files |
 | [Primary CSV](../ev_battery_degradation_v1.csv) | Input rows and SoH labels |
 | [Saved metrics](../eval_metrics.json) and `ev_battery_pipeline.pkl` | Historical evaluation and pipeline |
 
@@ -144,4 +144,4 @@ Run `train_and_evaluate.py` in a separate checkout for experiments. It overwrite
 
 ### Diagnostic plots
 
-[Prediction parity](../eval_actual_vs_predicted.png) · [Residuals](../eval_residuals.png) · [SHAP summary](../eval_shap_summary.png) · [Feature importance](../eval_feature_importance.png)
+Archived in [Visual & retired artifacts archive](ML_ARCHIVE.md) (regenerate via `train_and_evaluate.py` if needed).
