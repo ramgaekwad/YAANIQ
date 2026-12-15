@@ -1,20 +1,27 @@
 # Risk register
 
-Initial assessment for the proposed prototype. All risks are open. Owners follow the [team split](TEAM_RESPONSIBILITIES.md). Review at each milestone and record evidence before closing a risk.
+[Phase plan](DEVELOPMENT_ROADMAP.md) · [Owners](TEAM_RESPONSIBILITIES.md) · [Checks](TESTING_STRATEGY.md)
 
-| ID | Priority | Failure and trigger | Owner | Mitigation and evidence |
-| --- | --- | --- | --- | --- |
-| K01 | High | Unsupported vehicle receives plausible SoH | A | Validate inputs and profile combinations. Pass T02 and document held-out results. |
-| K02 | High | Model or dataset source cannot be established | A | Verify provenance and reuse rights. Use fixtures until the artifact is trusted. Record hashes and environment. |
-| K03 | High | Two drivers receive the same unit | A | Database exclusion constraint and transactional checks. Pass T07 and T09. |
-| K04 | High | Public results expose a home address | B | Coarse map pins and distance bands, participant-only detail, payload and log inspection in T04 and T12. |
-| K05 | High | Stale listing or inaccurate range leaves no usable option | B | Expire stale listings, recheck at acceptance and show alternate results. Keep reachability claims disabled. Pass T05 and T11. |
-| K06 | High | Incorrect physical installation or uncontrolled session | Both | Keep hardware simulated. Require qualified site assessment and documented equipment validation before field use. |
-| K07 | High | Repeated settlement or disputed metering | A | Keep demo amounts simulated. Separate measured and estimated energy. Verify provider reconciliation in T14. |
-| K08 | High | Commercial arrangement or data handling lacks review | Both | Before real listings, document local utility and commercial review, provider support, consent, retention and deletion decisions. |
-| K09 | Medium | Scope overwhelms two contributors | Both | Review delivery weekly. Defer extensions if the first booking path slips. |
-| K10 | Medium | Map provider outage or usage restrictions | B | Keep seeded list view usable independently. Confirm provider terms and attribution before external use. |
+Review these open risks at each phase exit. A owns backend and data. B owns the interface and driver or host experience. Keep a risk open until evidence is recorded.
+
+| ID | Phase | Priority | Failure | Owner | Control and evidence |
+| --- | --- | --- | --- | --- | --- |
+| K01 | 1 | High | Two drivers receive the same time | A | Serialize booking writes and recheck conflicts. Keep T04 in regression tests. |
+| K02 | 1 | High | A driver sees another person's reservations | A | Restrict participant queries and mutations. Verify T01 and T03. |
+| K03 | All | High | A quote or confirmation is mistaken for proof of payment | Both | Explain direct payment before booking. Avoid paid badges, platform guarantees and transfer evidence. Verify T05. |
+| K04 | 2 | High | Expired request accepted or arrival code reused | A | Enforce server deadlines, attempt limits and one-time redemption. Verify T06 and T07. |
+| K05 | 2 | High | Duplicate visits or misleading energy figures | Both | Enforce one session per reservation. Leave unmeasured energy blank. Verify T08. |
+| K06 | 3 | High | Stale or inaccurate map strands a driver | B | Distinguish fixtures, stale availability and verified locations. Retain a list fallback. Verify T09. |
+| K07 | 3 | High | Home address exposed through pins, free text or logs | Both | Review titles, limit disclosure and inspect payloads. Verify T10. |
+| K08 | 3 | High | Migration loses quotes or splits a shared calendar | A | Rehearse migration and rollback. Verify T11. |
+| K09 | 4 | High | Fake listings or unauthorized moderation | Both | Review hosts and sites, restrict roles and audit actions. Verify T12. |
+| K10 | 5 | High | Pilot site, privacy or operating requirements unresolved | Both | Obtain qualified site and local operating reviews and document retention rules before real use. Verify T13. |
+| K11 | All | Medium | Two-person team takes on too much | Both | Prioritize the phase exit. Keep ML, hardware and native apps separate. |
+
+## Direct-payment support boundary
+
+VoltGuard can investigate a booking error, misleading listing or reported misconduct. Drivers and hosts handle money directly, for example via their own UPI apps. The platform cannot verify or reverse those transfers. Do not ask participants to upload financial evidence. A cancellation only releases the reservation. Review product wording with the pilot team before real use.
 
 ## Pilot decision
 
-A successful software demo does not authorize a real pilot. Record the proposed site, responsible reviewers, unresolved risks, evidence links, rollback contact and decision date. Defer affected functionality when critical evidence is missing. Do not assume a payment hold, tariff arrangement or verification process is supported until reviewed for the chosen deployment.
+Record the proposed area, sites, reviewers, evidence links, outstanding risks, support owner, stop conditions, rollback contact, decision and date. Defer affected sites or features when critical evidence is missing. Direct payment does not settle questions about site permissions, local operating rules or data handling.

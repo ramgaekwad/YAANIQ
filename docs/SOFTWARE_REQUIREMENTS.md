@@ -1,30 +1,50 @@
-# Software requirements
+# Marketplace requirements
 
-[Vision](PROJECT_VISION.md) · [Acceptance tests](TESTING_STRATEGY.md)
+[Product paths](PROJECT_VISION.md) · [Phase plan](DEVELOPMENT_ROADMAP.md) · [Tests](TESTING_STRATEGY.md)
 
-The first demo uses seeded accounts and fictional stations. A user may be both a host and a driver. Public listings are for discovery only. Hosts manage their own resources. Drivers manage their own vehicles and requests.
+## Acceptance criteria
 
-## First demo acceptance criteria
+| ID | Phase | Requirement | Acceptance check |
+| --- | --- | --- | --- |
+| R01 | 1 | Accounts and ownership | A user can host and drive. Only the owner manages a listing. Bookings are visible to participants. |
+| R02 | 1 | Discovery | Area, name, station type and connector filters update both list and pins. Public fixtures cannot be reserved. |
+| R03 | 1 | Host controls | Publish daily hours and an hourly price. Pause blocks new reservations and approvals. Resume restores discovery. |
+| R04 | 1 | Reservations | Reject self-booking, invalid hours and overlapping confirmations. Allow adjacent slots. Cancellation frees the slot. |
+| R05 | All | Direct payment | Show an estimate only. No financial input, transfer, confirmation, refund or receipt is part of any transition. |
+| R06 | 2 | Expiry | Expire unaccepted requests at the start and unused confirmations at the end. Reject stale actions even if the cleanup job is late. |
+| R07 | 2 | Check-in | Only the assigned host can redeem the driver's short-lived, single-use arrival code within the confirmed interval. |
+| R08 | 2 | Completion | Record start and end once. Both participants see the same session summary. Unknown energy remains blank. |
+| R09 | 3 | Geographical discovery | Show compatible units and recent availability. Keep precise home locations private until the driver has an eligible booking. |
+| R10 | 3 | Shared charging units | Connectors sharing a physical unit share its calendar. Different units may operate concurrently. |
+| R11 | 4 | Trust and access | Review listings, restrict administration, allow participant reports and record moderation decisions. |
+| R12 | 5 | Pilot readiness | Demonstrate restore and rollback, approve sites and define support escalation before inviting drivers. |
 
-| ID | Capability | Observable result |
-| --- | --- | --- |
-| R01 | Profile and access | A driver saves model and connector types without entering battery measurements. Another account cannot read or change that profile. |
-| R02 | Optional health estimate | Supported, complete input returns a versioned estimate. Missing or unsupported input gives a reason and leaves search usable. |
-| R03 | Host listing | A host sets location, connector, price per hour and time windows, then publishes or pauses the listing. A stale listing cannot accept new bookings. |
-| R04 | Discovery | Map and list show the same compatible stations, source, approximate distance, price if known and freshness. Precise home location stays hidden until acceptance. |
-| R05 | Recommendation | Exclude incompatible or unavailable resources first. Rank remaining results deterministically and explain the order. Show an empty state if none qualify. |
-| R06 | Reservation | Two requests may overlap. Only one overlapping interval per charging unit can be confirmed. Adjacent intervals are allowed. |
-| R07 | Session | Assigned host verifies a single-use check-in code. Only one session can start, and completion produces one receipt even on retry. |
-| R08 | History | Participants see booked time, actual session time, simulated amount and energy source. Unmeasured energy remains unknown. Session count stays separate from battery cycles. |
-| R09 | Cancellation | Before check-in either participant can cancel a confirmed booking. The time becomes available again. A paused host can still finish existing sessions. |
+## Time and price rules
 
-## Quality targets for the prototype
+The current demo uses IST, whole-hour starts and one to four hours per booking. The allowed calendar runs from today through seven days ahead, inclusive. Today's start must be later than the current hour. A slot must fit within opening hours on one day. Two intervals that touch at the endpoint do not overlap.
 
-- Test at 360 px and 1280 px. Provide a keyboard-accessible list, textual status and explicit timezone alongside the map.
-- Use UTC timestamps, integer paise and explicit measurement units. Reject invalid intervals and non-finite measurements.
-- Proposed local search budget is p95 under 1 second for 1,000 seeded listings and 10 concurrent clients, excluding map tiles. Record hardware and failures with results.
-- Keep identity, exact home coordinates, codes and telemetry out of application logs. A model outage must leave discovery and booking usable.
+The server calculates the estimate as listed INR per hour multiplied by reserved hours. Example: ₹60 × 2 = ₹120. The figure is a quote only. The parties decide independently how and when to pay, including whether to use UPI. The application must never request a UPI ID, payment QR, screenshot, transaction reference or payment PIN.
 
-## Later work
+## Booking lifecycle
 
-Low-charge mode should prefer recent, reachable, available options. Without route energy data, label distances as approximate and omit reachability claims. Add ratings only for completed bookings. Evaluate sandbox payments, host verification and live integrations separately.
+| From | Action | To | Phase |
+| --- | --- | --- | --- |
+| New | Request a user-hosted home | Requested | 1 |
+| New | Reserve a seeded home | Confirmed | 1 |
+| Requested | Host accepts | Confirmed | 1 |
+| Requested | Host declines or accepts a competing request | Declined | 1 |
+| Requested or Confirmed | Participant cancels | Cancelled | 1 |
+| Requested or Confirmed | Relevant deadline passes without the next action | Expired | 2 |
+| Confirmed | Host verifies arrival | Active | 2 |
+| Active | Host ends simulated visit | Completed | 2 |
+
+In Phase 2, reject cancellation after check-in. A late active visit must block a second start on the same unit. Arrival codes serve only to verify a visit. A cancelled visit triggers no financial action.
+
+## Proposed interface copy
+
+- **Booking** — “Estimated cost ₹120. Arrange payment directly with the host outside VoltGuard.”
+- **Confirmation** — “Your time is reserved.”
+- **Completion** — “Visit completed. This summary records your charging session only.”
+- **Cancellation** — “Reservation cancelled. Contact the host about any separate arrangements.”
+
+These are proposed labels. Phase 1 still uses demo wording. Maintain a keyboard-accessible list and test the core paths at 360 px and 1280 px.

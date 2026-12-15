@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 800" preserveAspectRatio="none">
+<defs>
+<pattern id="grid" width="136" height="103" patternUnits="userSpaceOnUse" patternTransform="rotate(-19)">
+<rect width="136" height="103" fill="#e9ebe6"/>
+<path stroke="#fff" fill="none" stroke-width="4" d="M0 0H136V103H0V0M0 54H136M53 0V103M94 54V103M104 0V31H53"/>
+<path stroke="#dfe3dd" stroke-width="10" stroke-dasharray="18 5 12 3" d="M6 13H47M63 13H96M6 69H48M62 69H130M6 88H46M58 91H123M10 36H48"/>
+</pattern>
+<pattern id="ne" href="#grid" patternTransform="rotate(14)"/>
+<pattern id="se" href="#grid" patternTransform="rotate(-5)"/>
+<path id="roads" d="M-30 238Q160 208 299 180T550 187L930 275M-10 529L283 438 447 350 516 194 600 -24M-10 730L190 576Q308 514 478 531L930 475M265 820L329 665 298 516 249 400 149 272 89 -20M-20 30L191 115 355 241 531 308 756 346 930 423M386 -10L348 222 407 382 490 514 603 815M917 677L675 723 543 642 235 604 0 657M814 -20L722 225 606 391 622 511 710 818"/>
+<path id="artery" d="M-10 427Q104 424 181 368L325 268Q386 226 446 229L662 255 743 199 914 152M113 820L199 656Q227 579 256 528L328 400 426 342 516 323 648 327 913 310M127 0L216 181 299 283 318 426 469 447 722 420 920 386"/>
+</defs>
+<rect width="900" height="800" fill="url(#grid)"/>
+<path fill="url(#ne)" d="M176 0H900V435L496 406 305 247Z"/>
+<path fill="url(#se)" d="M313 419L900 380V800H536L321 662Z"/>
+<g fill="#cfe5c4" stroke="#fff" stroke-width="4">
+<path d="M0 38L114 0 177 131 90 182 0 166Z"/><path d="M589 0H787L766 64 657 73 604 48Z"/><path d="M0 489L114 456 162 535 0 615Z"/>
+<path d="M326 311L400 263 459 278 431 343 357 371Z"/><path d="M543 349L646 354 623 401 533 422Z"/>
+<path d="M351 545L477 538 495 601 417 624 355 598Z"/><path d="M725 702L900 647V800H749Z"/>
+<path d="M764 269L875 235 900 306 797 321Z"/><path d="M0 724L90 694 77 800H0Z"/><path d="M245 41L321 38 295 133 252 108Z"/>
+</g>
+<path d="M-30 296C96 304 95 431 233 422S404 335 507 363 591 472 719 463 813 408 940 473" fill="none" stroke="#c0dfbd" stroke-width="50"/>
+<path d="M-30 296C96 304 95 431 233 422S404 335 507 363 591 472 719 463 813 408 940 473" fill="none" stroke="#a5d8ee" stroke-width="33"/>
+<g fill="none" stroke-linejoin="round"><use href="#roads" stroke="#d7dcd5" stroke-width="12"/><use href="#roads" stroke="white" stroke-width="9"/>
+<use href="#artery" stroke="white" stroke-width="17"/><use href="#artery" stroke="#f6d99c" stroke-width="10"/></g>
+<g font-family="Arial,sans-serif" font-size="14" letter-spacing="1.4" font-weight="bold" text-anchor="middle" fill="#687871" stroke="#fff" stroke-width="3" paint-order="stroke">
+<text x="426" y="493">KOREGAON PARK</text><text x="644" y="255">KALYANI NAGAR</text><text x="224" y="303">BOAT CLUB RD</text>
+<text x="713" y="80">VIMAN NAGAR</text><text x="418" y="133">YERAWADA</text><text x="760" y="616">MUNDHWA</text><text x="144" y="557">BUND GARDEN</text><text x="313" y="723">CAMP</text>
+<text x="172" y="179" font-size="23" fill="#42554c">Pune</text>
+<text x="215" y="427" fill="#347c9e" font-size="12" stroke="none" transform="rotate(-6 215 427)">Mula-Mutha River</text>
+</g>
+<g fill="#2578ef" stroke="#fff" stroke-width="4"><circle cx="498" cy="389" r="23" opacity=".15"/><circle cx="498" cy="389" r="10"/></g></svg>

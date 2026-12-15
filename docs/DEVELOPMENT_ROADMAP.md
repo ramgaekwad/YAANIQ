@@ -1,30 +1,49 @@
 # Development roadmap
 
-[Vision](PROJECT_VISION.md) · [Owners](TEAM_RESPONSIBILITIES.md) · [Test plan](TESTING_STRATEGY.md) · [Risks](RISK_REGISTER.md)
+[Overview](../README.md) · [Requirements](SOFTWARE_REQUIREMENTS.md) · [Owners](TEAM_RESPONSIBILITIES.md) · [Test evidence](TESTING_STRATEGY.md)
 
-Proposed sequence for two people. Week numbers assume parallel work and are estimates. M1 is in progress. VG-04 is implemented locally with a rebuilt model. VG-02 still needs saved-artifact verification. The profile UI and map fixtures remain open.
+This is the phase order for both contributors. Phase 1 is the existing local demo. All later phases are proposed. The old battery-first schedule is retired. Set dates after agreeing on weekly availability.
 
-| Milestone | Weeks | Deliverable | Exit evidence |
+**Across all phases** drivers and hosts handle payment independently outside VoltGuard. The application can show a price estimate. No gateway, payment verification, commission, refund workflow or payment receipt is planned.
+
+## Phase 1 — Local discovery and reservations
+
+**Implemented locally.** The [marketplace walkthrough](../README.md#try-both-sides-of-a-booking) covers accounts, eight Pune fixtures, map and list filters, publishing, pause/resume, requests, approval and cancellation.
+
+**Exit check** — Repeat the walkthrough in two browser profiles, including a conflicting request and an adjacent booking. The backend tests already cover these rules. Record any UI differences before changing the lifecycle.
+
+## Phase 2 — Booking expiry and simulated visits
+
+**Next.** Deliver one complete visit without any payment dependency. Work in this order.
+
+| Ticket | Owner | Depends on | Result to demonstrate |
 | --- | --- | --- | --- |
-| M0 | 1 | Agree on scope, roles, fixture data and API examples | Both contributors can explain the demo and identify open decisions |
-| M1 | 2–3 | Health endpoint and responsive profile using the same examples | T01–T03 pass with complete, missing and unsupported inputs |
-| M2 | 4–6 | Accounts, vehicle ownership, PostGIS, host listing and discovery | T04–T06 pass with seeded public and private stations |
-| M3 | 7–9 | Booking, cancellation, check-in and simulated receipt | T07–T10 pass, including two simultaneous accepts |
-| M4 | 10–12 | First integrated demo and failure handling | T11–T13 pass and both [walkthroughs](PROJECT_VISION.md) replay from a clean database |
-| M5 | 13–16 | Optional sandbox settlement and scenario comparison | T14–T15 pass, no live charges or claimed wear savings |
-| M6 | 17–24 | Contingency, accessibility, validation experiments and pilot assessment | Written go or defer decision against [pilot risks](RISK_REGISTER.md) |
+| VG-201 | Both | Phase 1 walkthrough | Agree on allowed transitions, time limits and event names in the [requirements](SOFTWARE_REQUIREMENTS.md). |
+| VG-202 | A | VG-201 | Expire outstanding requests and unused reservations. Reject late actions using server time. |
+| VG-203 | B | VG-201 | Show expired, active and completed states using fixtures. Include the direct-payment notice and summary wording. |
+| VG-204 | A | VG-202 | Add single-use check-in and retry-safe completion. Persist actual start and end times. |
+| VG-205 | Both | VG-203, VG-204 | Connect the screens and run T05–T08 with separate accounts. |
 
-## First sprint backlog
+**Exit check** — Participants see the same booking ID, times and estimate. Repeating checkout creates one summary. No money is requested or tracked.
 
-| Ticket | Owner | Depends on | Done when |
-| --- | --- | --- | --- |
-| VG-01 | Both | None | Choose demo area, weekly capacity and target date. Record decisions in the vision. |
-| VG-02 | A | None | Verify artifact provenance, capture environment and record direct prediction fixtures or document loading blocker. |
-| VG-03 | B | None | Build profile mock with the three response states in the [contract](API_CONTRACTS.md). |
-| VG-04 | A | VG-02 | Add a typed prediction adapter and endpoint with explicit missing and unsupported states. |
-| VG-05 | B | VG-03 | Build map and accessible list fixtures with one stale and one incompatible listing. |
-| VG-06 | Both | VG-04, VG-03 | Connect the profile to the endpoint. Demonstrate model outage without blocking search. |
+## Phase 3 — Real maps and compatibility
 
-## If time is limited
+Choose a pilot area and check map and station data coverage, attribution and usage terms. Migrate the demo schema to PostgreSQL and PostGIS using a rehearsed migration. Add charging units, connectors, schedule exceptions and optional vehicle profiles. Implement radius search, approximate private locations and verified routing for eligible bookings.
 
-Keep the profile, map, host listing, collision-proof booking and receipt. Defer provider imports, payments, urgent broadcasts and hardware. When a dependency is blocked, use a clearly labelled fixture and keep its integration test open.
+**Exit check** — T09–T11 pass on the new database. An incompatible unit is excluded. Public results protect home addresses and a provider outage still leaves a usable list.
+
+## Phase 4 — Trust and operations
+
+Add host and site review, reports, participant reviews after completion, notification retries, administrative audit records and support for listing or booking issues. Define account recovery, data deletion and access controls. Keep financial disputes outside platform operations.
+
+**Exit check** — T12 passes. Reviewers can suspend a listing, trace why it changed and handle a report without requesting financial evidence.
+
+## Phase 5 — Controlled pilot
+
+Choose a small set of reviewed sites. Verify deployment configuration, monitoring, backup restoration, rollback, privacy and local operating requirements with appropriate reviewers. Set pilot success criteria and stop conditions before inviting participants.
+
+**Exit check** — T13 passes and both owners record a go or defer decision in the [risk register](RISK_REGISTER.md). No public rollout follows automatically.
+
+## Separate future decisions
+
+Hardware integration, predictive recommendations, battery research and a native mobile app need their own scope and evidence. They are not dependencies of Phases 1–5.

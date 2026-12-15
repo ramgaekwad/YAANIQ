@@ -1,32 +1,45 @@
 # Database design
 
-Proposed PostgreSQL and PostGIS schema. No migrations have been applied. See [booking rules](API_CONTRACTS.md) and [concurrency tests](TESTING_STRATEGY.md).
+[Application source](../backend/market.py) · [Lifecycle](SOFTWARE_REQUIREMENTS.md#booking-lifecycle) · [Tests](TESTING_STRATEGY.md)
 
-## Tables
+## Phase 1 — SQLite today
 
-Use UUID primary keys, timezone-aware timestamps and explicit foreign keys. Quantities use decimal units and money uses integer paise.
+The local database is `market.sqlite3`. Startup creates tables and inserts missing fixtures. Each station represents one reservable resource. Use fictional data.
 
-| Table | Fields and constraints |
-| --- | --- |
-| users | Unique auth subject, display name, account state. A user can own vehicles and stations. |
-| vehicles | Owner, model, optional chemistry and capacity, compatible connector types. |
-| stations | Source, external reference, private host if applicable, precise geography point, coarse display point, publication state, availability expiry. Unique source and external reference for imports. |
-| evses | Station, unit label, operational state, hourly rate in paise for private units. One reservable charging unit per row. |
-| connectors | EVSE, connector type, maximum kW. Unique connector label within unit. |
-| availability_windows | EVSE, start and end. Use explicit intervals for the first release. |
-| bookings | Driver, vehicle, EVSE, selected connector, start, end, status, quoted paise, currency and request key. Unique driver and request key. |
-| sessions | Unique booking, started at, ended at, optional kWh, measurement source, simulated amount. |
-| checkin_codes | Booking, code digest, expiry, attempts, consumed at. At most one live code per booking. |
-| telemetry | Vehicle, observation time, source, optional measurements with units and unique source event ID per vehicle. |
-| predictions | Vehicle, telemetry reference, model version, schema version, result status, nullable SoH, reason and creation time. |
-| outbox | Unique event ID, aggregate ID, event type, payload, attempts and processed time. |
-| payment_events | Later sandbox phase. Unique provider event ID, booking, amount, currency and state. |
+| Table | Stored fields | Purpose |
+| --- | --- | --- |
+| users | id, name, salt, digest | Account identity and password verification |
+| sessions | token, uid, expires | Login sessions only, valid for 24 hours |
+| stations | id, owner, title, area, plug, kw, price, kind, opens, closes, enabled | One listing with daily hours, area index and integer INR per hour |
+| bookings | id, driver, station, day, start, end, amount, status | Time reservation and original estimated amount in whole INR |
 
-## Preventing double bookings
+The server sets `amount = price × hours`. It remains the original quote even if the parties agree otherwise privately. Never interpret this field as money received or owed. Keep UPI handles, financial credentials, transfer IDs, screenshots and payment states out of the product schema.
 
-Two connectors sharing one EVSE share one reservation calendar. Validate that the selected connector belongs to the booked EVSE using a composite foreign key. Use a GiST index on exact station geography for radius queries. Index vehicle history by vehicle and observation time.
+### Overlap rule
 
-Proposed migration fragment for a disposable integration database, assuming UUID EVSE IDs and non-null timestamps and status.
+A write starts with `BEGIN IMMEDIATE`. The server checks for an existing confirmation on the same station and day where `existing.start < new.end` and `existing.end > new.start`. An accepted request declines overlapping requests in the same transaction. A partial unique index guards duplicate live requests by the same driver, station, day and start. It cannot prevent all overlaps on its own.
+
+## Phase 2 — Proposed additions
+
+| Record | Planned contents | Invariant |
+| --- | --- | --- |
+| booking_events | booking, prior state, next state, actor, timestamp | Keep transitions auditable and exclude secrets |
+| checkin_codes | booking, digest, expiry, attempts, consumed time | One live code per booking |
+| charging_sessions | unique booking, started time, ended time, optional kWh and source | One visit per booking. Unmeasured energy remains null. |
+
+Keep login sessions separate from charging sessions. Derive a visit summary from the booking and charging session. Store new timestamps in UTC and display IST. Preserve existing INR units unless a reviewed migration explicitly converts them.
+
+## Phase 3 — Proposed PostgreSQL and PostGIS migration
+
+1. Back up SQLite and rehearse restoration. Record row counts, booking statuses and sample price estimates.
+2. Map each station to a station, a charging unit (EVSE) and a connector. Preserve links to host and driver. Add optional vehicle profiles, opening windows and schedule exceptions.
+3. Convert local day and hour pairs to timezone-aware intervals. Treat end hour 24 as midnight on the following date. Preserve historical quotes and map status casing explicitly.
+4. Store exact geography separately from public neighbourhoods. Add spatial and ownership indexes. Give each independently reservable unit its own calendar.
+5. Replay conflict tests, check counts and quotes, and rehearse rollback before switching databases.
+
+### Future database constraint
+
+The example assumes non-null UUID unit IDs, timezone-aware timestamps and lowercase statuses after migration. It is not a SQLite migration.
 
 ```sql
 CREATE EXTENSION IF NOT EXISTS btree_gist;
@@ -41,8 +54,8 @@ CREATE UNIQUE INDEX one_active_session_per_unit
   ON bookings (evse_id) WHERE status = 'active';
 ```
 
-Lock the EVSE row before accepting or starting a booking. Recheck host status, schedule, ownership and competing bookings. Reject a start while another session is still active, even after its booked end. Map a conflicting reservation to HTTP 409. Commit the transition and outbox event together.
+Lock the unit when confirming or starting. Check an earlier session has ended before permitting a new start. Translate interval conflicts to HTTP 409.
 
-## Data handling
+## Phases 4–5 — Governance
 
-Keep precise coordinates separate from public responses. Restrict history to participants and telemetry to the vehicle owner. Use fictional fixtures for development. Decide deletion periods and export rules before any real data collection. Preserve price snapshots when a host changes rates.
+Plan separate listing reviews, participant reports, notifications and audit records. Document retention, deletion, role access and backup handling before collecting personal information for a pilot.

@@ -29,6 +29,7 @@ MANIFEST
 # Virtual Environments
 venv/
 .venv/
+market.sqlite3*
 env/
 ENV/
 env.bak/

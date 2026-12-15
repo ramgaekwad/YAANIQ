@@ -1,8 +1,62 @@
 # API contracts
 
-Implemented locally under `/api/v1` for battery prediction only. Send `Authorization: Bearer <token>`. The separate public `GET /health` returns model_ready and model_version. Search, booking and simulation remain proposals.
+[Architecture](SYSTEM_ARCHITECTURE.md) · [Booking rules](SOFTWARE_REQUIREMENTS.md) · [Database](DATABASE_DESIGN.md)
 
-## POST /battery/predict
+## Phase 1 — Marketplace on port 8010
+
+[Live schema when running](http://127.0.0.1:8010/docs) · [Source](../backend/market.py)
+
+Use JSON and the same browser session. Registration and login set the HttpOnly `vg` cookie for 24 hours. Browsing is public. Listing changes and reservations require the cookie. The battery API token has no role here.
+
+| Method and path | Input | Success |
+| --- | --- | --- |
+| POST /api/account/register | name, password | 200 with user id and session cookie |
+| POST /api/account/login | name, password | 200 with user id and session cookie |
+| POST /api/logout | No body required | 200 and session revoked |
+| GET /api/market | No parameters | 200 with user, areas, now, stations, bookings and busy slots |
+| POST /api/stations | title, area, plug, kw, price, opens, closes | 201 with listing id |
+| POST /api/stations/{id}/pause or /resume | Owner only | 200 |
+| POST /api/bookings | station, day, start, hours | 201 with id and Requested or Confirmed status |
+| POST /api/bookings/{id}/accept or /decline | Host only | 200 with new status |
+| POST /api/bookings/{id}/cancel | Driver or host | 200 with Cancelled status |
+
+### Request sequence
+
+1. Register the host. Use a 3–24 character username with letters, digits, underscore or hyphen and an 8–128 character test password.
+2. Read `GET /api/market`. The station's area is a zero-based index into `areas`. Publish with `{"title":"Demo Court","area":0,"plug":"Type 2","kw":7.4,"price":60,"opens":7,"closes":22}`. Connector choices are Type 2 and CCS2.
+3. In the driver's separate session, use the returned station ID and a valid future IST date. Example body shape for a booking is `{"station":9,"day":"YYYY-MM-DD","start":10,"hours":2}`. Replace both example values. Never submit a price with the request.
+4. The host accepts using the **booking** ID. Refresh the market for each participant. The example amount is 120 whole rupees. The driver sees the reservation under My bookings.
+
+Public station rows cannot be booked even if their owner is null. The client filters station data locally. The public busy list contains confirmed station intervals without driver details. Changes from another account require refresh.
+
+### Failure handling
+
+| HTTP | Meaning | Client action |
+| --- | --- | --- |
+| 401 | Invalid credentials or missing session | Ask the user to sign in |
+| 403 | Forbidden booking or access | Do not retry as another participant |
+| 404 | Unknown booking or inaccessible listing | Refresh the list |
+| 409 | Conflict, invalid time, duplicate or stale state | Reload availability before choosing a new action |
+| 422 | Invalid fields or opening hours | Correct the request |
+
+Marketplace errors use FastAPI's `detail` field. Successful bookings never depend on an external payment response. There are no payment endpoints or financial status fields. The value of `amount` is a quote only.
+
+## Phase 2 — Proposed visit endpoints
+
+These paths are design proposals. They do not exist yet.
+
+| Method and path | Actor and result |
+| --- | --- |
+| POST /api/bookings/{id}/code | Confirmed driver receives a short-lived check-in code |
+| POST /api/bookings/{id}/start | Host redeems the code once and receives an active session ID |
+| POST /api/bookings/{id}/complete | Host ends the visit. Retries return the same summary |
+| GET /api/bookings/{id}/summary | Participant reads booking ID, scheduled and actual times, optional measured energy and original estimate |
+
+Check deadlines on the server. Reject unauthorized access and stale transitions. Never include arrival codes in logs. Phases 3–5 will need separate contracts for map queries and administrative review before implementation.
+
+## Battery research
+
+Paused service on port 8000. The first fenced JSON example below is also the [battery test fixture](../tests/test_battery.py). Keep it synchronized with the OpenAPI example. Send `Authorization: Bearer <token>` to `POST /api/v1/battery/predict`. Public `GET /health` reports readiness.
 
 Authenticated, stateless calculation. Send a JSON object. Field names mirror the primary training data so a valid row can be passed directly to the feature transformer.
 
@@ -50,46 +104,3 @@ Omitting resistance from that request returns HTTP 200 with the following body.
 ```
 
 An unknown model or incompatible known profile takes precedence over missing inputs. Return the unavailable shape with reason `unsupported_profile` and an empty missing list. Reject predictions outside 0–100 or non-finite output with 503. Never substitute an estimated resistance silently.
-
-## Search and booking interfaces
-
-| Method and route | Required input | Success |
-| --- | --- | --- |
-| POST /vehicles | Model, connector types | 201 vehicle ID |
-| POST /stations | Host location, units, connectors, hourly rates and windows | 201 private station ID |
-| PATCH /stations/{id} | Publication state or refreshed availability | 200 updated state and expiry |
-| POST /chargers/recommend | Owned vehicle ID, latitude, longitude, radius in metres, starts_at, ends_at | 200 ordered items with station, EVSE, connector IDs, coarse location, distance band, quote, bookable flag and reasons |
-| POST /bookings | Vehicle, EVSE and connector IDs, starts_at, ends_at | 201 requested booking and quote |
-| GET /bookings/{id} | Participant session | 200 current status, quote and authorized details |
-| POST /bookings/{id}/accept | Host session | 200 confirmed |
-| POST /bookings/{id}/cancel | Participant session | 200 cancelled |
-| POST /bookings/{id}/code | Confirmed driver session | 200 temporary code visible to driver |
-| POST /bookings/{id}/start | Host session and driver code | 200 active session ID |
-| POST /bookings/{id}/complete | Host session, optional simulated kWh | 200 completed receipt |
-| GET /sessions | Signed-in participant | 200 paginated history |
-
-Use ISO 8601 timestamps with offsets. Example recommendation request follows.
-
-```json
-{
-  "vehicle_id": "00000000-0000-4000-8000-000000000001",
-  "lat": 18.52,
-  "lon": 73.85,
-  "radius_m": 3000,
-  "starts_at": "2027-01-10T10:00:00+05:30",
-  "ends_at": "2027-01-10T11:00:00+05:30"
-}
-```
-
-Order by distance band, freshest availability, then EVSE ID. Return an empty list when nothing matches. For the demo, quote the booked duration at the listed hourly rate, rounding once to the nearest paise, half up. Simulated receipt equals accepted quote. Require a new request if the rate changes before acceptance.
-
-## State and error rules
-
-- Allow requested → confirmed → active → completed. Host may decline a request via `POST /bookings/{id}/decline`. Either participant may cancel requested or confirmed bookings. Expire unaccepted requests at their start and unused confirmations at their end.
-- Require an `Idempotency-Key` on booking writes. Scope it to actor and operation. Replay identical requests with the original result. Reject key reuse with a different body. Expired or consumed codes stay invalid.
-- Return 401 for missing authentication, 403 for disallowed roles, 404 for inaccessible private records, 409 for conflicts, 422 for invalid inputs, 429 for throttling and 503 for unavailable inference.
-- Use a stable error body such as `{"error":{"code":"slot_taken","message":"Choose another time.","request_id":"demo-17"}}`.
-
-## Later scenario endpoint
-
-`POST /battery/simulate` accepts a complete baseline and changes to temperature or fast-charge ratio. Apply the same validation and model version twice. Return both estimates and their difference in percentage points. Label the result as a model comparison. Omit lifespan gains and causal claims.

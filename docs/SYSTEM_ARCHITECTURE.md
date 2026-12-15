@@ -1,41 +1,44 @@
 # System architecture
 
-[Requirements](SOFTWARE_REQUIREMENTS.md) · [Data model](DATABASE_DESIGN.md) · [API](API_CONTRACTS.md)
+[Phase plan](DEVELOPMENT_ROADMAP.md) · [API contracts](API_CONTRACTS.md) · [Data model](DATABASE_DESIGN.md)
 
-## Proposed runtime
+## Phase 1 — What runs today
 
-Deploy a responsive Next.js client and one FastAPI application backed by PostgreSQL with PostGIS. Keep the existing Streamlit dashboard available for offline analysis. Begin with a Python module for inference so the team can reuse the current pipeline without a network dependency.
+The browser loads [HTML](../web/index.html), [JavaScript](../web/market.js), [styles](../web/style.css) and the [Pune illustration](../web/pune.svg) from one FastAPI application on port 8010. [market.py](../backend/market.py) owns access checks, availability, quotes and reservation writes. SQLite persists local accounts and bookings.
 
 ```mermaid
-flowchart TD
-  Web[Driver and host web app] --> API[FastAPI authentication and validation]
-  API --> Profiles[Profiles and access]
-  API --> Search[Station search and ranking]
-  API --> Booking[Booking and sessions]
-  API --> Battery[Battery estimates]
-  Search --> Locations[PostGIS search]
-  Locations --> DB[(PostgreSQL)]
-  Profiles --> DB
-  Booking --> DB
-  Booking --> Events[Outbox worker]
-  Events --> Sandbox[Simulated settlement]
-  Battery --> Model[Versioned pipeline]
-  Lab[Streamlit analysis] --> Model
+sequenceDiagram
+    participant D as Driver
+    participant A as Marketplace API
+    participant S as SQLite
+    participant H as Host
+    H->>A: Publish listing
+    A->>S: Save hours and hourly rate
+    D->>A: Request a time
+    A->>S: Check availability and save quoted request
+    H->>A: Accept booking
+    A->>S: Recheck and reserve in one transaction
+    S-->>A: Confirmed
+    D->>A: Refresh bookings
+    A-->>D: Reserved time and quote
 ```
 
-## Module boundaries
+Direct payment is entirely outside this flow. No payment provider, UPI integration, external confirmation or fund transfer belongs in this architecture. The separate research service on port 8000 can remain stopped.
 
-- **Profiles** resolves the signed-in user and resource ownership. Derive identity from the session. Never trust a client-supplied owner ID.
-- **Stations** owns coordinates, charger inventory and schedules. Return a coarse public location and distance band for private hosts. A separate authorized detail response reveals directions for confirmed or active bookings.
-- **Search** queries candidate stations by radius, checks connector, schedule and booking conflicts, then orders results. Start with distance and freshness. Keep future battery preferences optional and explainable.
-- **Battery** validates a typed request against a versioned input schema and loads a trusted local artifact once per worker. Report model readiness separately. Limit concurrent predictions so search remains responsive.
-- **Booking** owns transitions, price snapshots and session receipts. Check availability again inside the acceptance transaction. Persist notification events in the same transaction.
-- **Integrations** processes committed events with retry and deduplication. Use local fixtures for stations and settlement. Keep network calls outside booking transactions.
+## Phase 2 — Extend the existing application
 
-## Evolution
+Keep a single FastAPI deployment. Separate booking transitions, clock checks and visit records into testable functions. Validate ownership and time inside each write transaction. Commit code consumption and session creation together. Repeated completion should read the original summary. Provide the browser with the server's allowed next actions.
 
-Start with polling and revalidate when a user acts. Add WebSockets if measured delays justify them. Add Redis only for replaceable cached reads. PostgreSQL remains authoritative for reservations. Extract the battery service if model dependencies or load require separate deployment. Preserve the HTTP contract.
+## Phase 3 — Geospatial search
 
-## Development environment proposed for milestone 1
+Adopt PostgreSQL and PostGIS with versioned migrations. Model stations, independently reservable units and compatible connectors. Filter on compatibility, location, opening windows and occupancy before requesting routes. Keep exact home coordinates in restricted responses. Use a list fallback during map outages.
 
-Keep the existing Python entry points at repository root. Add `backend/`, `web/`, `tests/` and `infra/` during implementation. Use a disposable PostGIS database, migrations and deterministic fixtures. Keep secrets outside source control. The current Python requirements cover the prototype only.
+Decide on a map provider after comparing coverage, licensing and cost. A TypeScript client is an option if UI complexity warrants it. This phase does not require a framework rewrite.
+
+## Phase 4 — Trust and operations
+
+Add role checks, moderation records and a retryable notification worker. Save events atomically with state changes. Keep external delivery outside the reservation transaction. Begin with refresh or polling and evaluate WebSockets only if freshness measurements justify them.
+
+## Phase 5 — Controlled deployment
+
+Separate test and pilot environments. Review access, HTTPS, session configuration, log redaction, backups, monitoring and rollback. Use the [pilot decision](RISK_REGISTER.md#pilot-decision) before accepting real listings.

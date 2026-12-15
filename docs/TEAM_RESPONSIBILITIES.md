@@ -1,27 +1,24 @@
 # Team responsibilities
 
-Proposed ownership for two contributors. Choose roles by interest and availability at kickoff. A and B are placeholders.
+[Roadmap](DEVELOPMENT_ROADMAP.md) · [Requirements](SOFTWARE_REQUIREMENTS.md) · [Test plan](TESTING_STRATEGY.md)
 
-| Area | Lead | Review partner | First handoff |
+A and B are proposed roles for two contributors. Choose names and weekly capacity together. Each contributor reviews the other's changes.
+
+| Phase | A — backend and data | B — interface and user flows | Joint checkpoint |
 | --- | --- | --- | --- |
-| Model and Python adapter | A | B | Frozen inputs and expected outputs |
-| FastAPI, database and transactions | A | B | Request examples, migration and seed command |
-| Web client, mobile layout and accessibility | B | A | Driver and host screens with error states |
-| Map and station fixtures | B | A | Shared station IDs, freshness and connector examples |
-| End-to-end demonstration | B | A | Repeatable walkthrough using fresh accounts |
-| Release and rollback rehearsal | A | B | Verified recovery steps and test report |
+| 1 · Local demo | Reproduce reservations and conflicts in isolated tests | Walk through two browser profiles and narrow screens | Document gaps and agree on lifecycle |
+| 2 · Simulated visits | VG-202 expiry and VG-204 session transactions | VG-203 timing, check-in and summary screens | VG-201 rules and VG-205 end-to-end walkthrough |
+| 3 · Real maps | Schema migration, spatial queries and unit locks | Map display, connector filters, location privacy and list fallback | Validate the same stations and schedules on both surfaces |
+| 4 · Trust | Role controls, moderation history and notification delivery | Host review, reports and support views | Trace one report to resolution |
+| 5 · Pilot | Deployment, backups, monitoring and rollback | Browser checks, participant guidance and feedback | Record pilot go or defer decision |
+
+## Shared scope
+
+The driver and host arrange payment themselves outside VoltGuard. A maintains the price estimate and booking state. B labels prices as estimates and visit records as session summaries. Neither contributor builds payment collection, verification or reconciliation. Battery research remains separate.
 
 ## Working agreement
 
-1. Pick work from the [backlog](DEVELOPMENT_ROADMAP.md). Use a short branch such as `vg-03/profile-states` and include the relevant requirement and test IDs in the pull request.
-2. For a contract change, update [examples](API_CONTRACTS.md) and fixtures together. The reviewer checks how the other side handles failure before merging.
-3. At each weekly review, start with a working demonstration. Record failed tests, changes to risks and the next smallest integration goal.
-4. Rotate the demo operator. Each contributor should be able to start the other person's work from the written setup instructions.
-
-## Definition of done
-
-- [ ] Acceptance criterion exercised with a normal and a failure case.
-- [ ] Relevant automated tests and manual checks recorded with the commit.
-- [ ] No real home addresses, identity documents, credentials or private telemetry in fixtures or logs.
-- [ ] Database changes include a tested recovery path.
-- [ ] Other contributor reviewed the change and can reproduce the result.
+1. Choose a roadmap ticket, link the requirement and list its acceptance tests. Agree on any [API changes](API_CONTRACTS.md) before developing both sides.
+2. Work on short branches. Keep real addresses, user databases and credentials out of version control.
+3. In each pull request, show the successful path, one failure path and the test output. Include rollback steps for schema changes.
+4. Review together weekly. Demonstrate the feature from a clean test database and update the phase status only after the exit check passes.

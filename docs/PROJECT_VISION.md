@@ -1,34 +1,38 @@
-# VoltGuard AI project vision
+# Project vision
 
-**Planning draft · 15 December 2026 · Baseline aaf3b6b**
+[Start here](../README.md) · [Phase plan](DEVELOPMENT_ROADMAP.md) · [Requirements](SOFTWARE_REQUIREMENTS.md)
 
-Help an EV driver find a compatible charging spot and secure a time slot with a local host. Show what is known about the vehicle, how recent the listing is and why a result appears. A driver should be able to book even when battery telemetry is missing.
+## Product decision · 15 December 2026
 
-## First demonstration
+Help drivers in India discover compatible charging facilities and reserve a time with a participating host. Give hosts a way to list availability and decide who can reserve a slot. The first demo uses fictional Pune neighbourhood listings. A real pilot city is still undecided.
 
-Use fictional locations in one Indian city. A host lists a Type 2 AC spot for 10:00–11:00 IST. A driver with a Tata Nexon EV sees that health estimation is unavailable, finds the host alongside a public station, and requests the slot. A second driver tries to book it. The host accepts one request, the other driver sees the conflict, and the first driver completes a simulated session. Both accounts see the same receipt.
+**Drivers and hosts arrange payment directly outside VoltGuard.** UPI is one example they may choose. The app has no payment step, platform fee, payout or proof-of-payment process. Neither party needs to disclose financial details to VoltGuard.
 
-Repeat with the supported BYD Atto 3 sample in [API contracts](API_CONTRACTS.md). Compare the health estimate and its limitations. The same booking rules apply in both cases.
+## Driver path
 
-## Scope by release
+1. Search by area or station. Filter by home or public and connector.
+2. Inspect hours, power and hourly price. Public stations are view-only.
+3. Sign in, choose a home charger and review a time and estimate in INR.
+4. Request the slot. Check My bookings for the host's response. A seeded home confirms immediately.
+5. From Phase 2, check in and finish a simulated session. The resulting summary records the visit only.
 
-| Stage | Included | Evidence of success |
-| --- | --- | --- |
-| Current repository | Offline model training, saved metrics and Streamlit exploration | [Baseline audit](ML_AUDIT.md) |
-| First demo | Two accounts plus a competing driver, public map fixtures, private listings, booking, simulated check-in and receipt | Both demonstration paths pass from a clean database |
-| Extended prototype | Sandbox settlement, host reliability history, low-charge search, optional scenario comparison | Repeatable tests for retries, stale data and missing inputs |
-| Future pilot | Consented vehicle data, provider feeds, real equipment and payments | Separate technical, privacy, commercial and field reviews recorded in the [risk register](RISK_REGISTER.md) |
+## Host path
 
-Defer fleet certificates, warranty claims, automated charger control and quantified battery wear savings. A model output alone cannot establish these claims.
+1. Sign in with the same type of account a driver uses.
+2. Publish a listing with area, connector, power, daily hours and hourly price.
+3. Review requests in Host space. Accepting one reserves the time and declines overlapping requests. Pause a listing to stop new reservations.
+4. From Phase 2, confirm arrival and completion. Resolve any direct payment arrangements independently.
 
-## Decisions for the first team meeting
+## What each status means
 
-| Decision | Working assumption | When to revisit |
-| --- | --- | --- |
-| Intended outcome | Demonstrable software prototype | Before setting public launch goals |
-| Team availability | Two contributors, roles interchangeable | Before assigning dates |
-| Geography | One fictional test area, INR and Asia/Kolkata | Before sourcing actual listings |
-| Client | Responsive web app first | After mobile browser walkthrough |
-| Telemetry | Optional with explicit source | Before collecting real vehicle data |
+| Display | Meaning |
+| --- | --- |
+| ₹120 estimated | Two booked hours at ₹60/hour. No transfer has occurred through the app. |
+| Requested | The host can accept or decline. Other drivers may also request this time. |
+| Confirmed | The time is reserved. Payment status is unknown to VoltGuard. |
+| Cancelled | The reservation is released. External arrangements remain between the parties. |
+| Completed, planned for Phase 2 | The visit ended. This is neither a payment confirmation nor an invoice. |
 
-Record decisions here with date, owner and reason. Start with the [roadmap](DEVELOPMENT_ROADMAP.md) and [team split](TEAM_RESPONSIBILITIES.md).
+## Product boundaries
+
+The first end-to-end milestone is a booking that two accounts can trace from request through a simulated visit. Later phases cover real geography, trust and a controlled pilot. Battery prediction remains [separate research](ML_AUDIT.md) until representative independent data is available. No driver needs battery measurements to book.

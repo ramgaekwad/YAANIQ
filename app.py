@@ -1,14 +1,10 @@
 import streamlit as st
 import pandas as pd
 import numpy as np
-import joblib
 import json
 import os
 import matplotlib.pyplot as plt
-import seaborn as sns
-
-# Import custom transformer so joblib unpickles seamlessly
-from feature_engineering import BatteryFeatureEngineer
+from backend.model import load_saved, rebuild
 
 # Page Configuration
 st.set_page_config(
@@ -65,12 +61,8 @@ st.markdown("""
 
 # Cache model loader
 @st.cache_resource
-def load_pipeline():
-    pipeline_path = "ev_battery_pipeline.pkl"
-    if not os.path.exists(pipeline_path):
-        st.error("Model pipeline artifact 'ev_battery_pipeline.pkl' not found. Please run train_and_evaluate.py first.")
-        st.stop()
-    return joblib.load(pipeline_path)
+def load_pipeline(mode):
+    return rebuild() if mode == "rebuild" else load_saved()
 
 @st.cache_data
 def load_metrics():
@@ -79,7 +71,6 @@ def load_metrics():
             return json.load(f)
     return None
 
-pipeline = load_pipeline()
 metrics_data = load_metrics()
 
 # Preset vehicle specifications
@@ -94,7 +85,7 @@ PRESET_VEHICLES = {
 # Sidebar: Telemetry Input Controls
 st.sidebar.image("https://img.icons8.com/fluency/96/car-battery.png", width=64)
 st.sidebar.title("Telemetry Controls")
-st.sidebar.caption("Real-Time EV Battery Operational Telemetry")
+st.sidebar.caption("Manual inputs. Preset values are examples.")
 
 car_model = st.sidebar.selectbox(
     "Vehicle Model",
@@ -167,18 +158,29 @@ driving_style = st.sidebar.selectbox(
     index=1
 )
 
-# Internal resistance estimator helper or manual control
-nominal_r0 = 0.020 # ~20 mOhm nominal baseline
-calc_expected_ir = nominal_r0 + (charging_cycles * 0.00003) + (operating_temp > 32) * 0.005 + (0.004 if driving_style == "Aggressive" else 0.0)
-internal_resistance_ohm = st.sidebar.slider(
-    "Internal Resistance (Ohm)",
-    min_value=0.015,
-    max_value=0.100,
-    value=float(np.round(calc_expected_ir, 4)),
-    step=0.001,
-    format="%.4f",
-    help="Pack impedance in Ohms (e.g. 0.0200 Ω = 20.0 mΩ). Baseline is ~0.020 Ω."
+nominal_r0 = 0.020
+internal_resistance_ohm = st.sidebar.number_input(
+    "Internal resistance (ohms)",
+    min_value=0.015, max_value=0.100, value=None, step=0.0001,
+    format="%.4f", key=f"resistance_{car_model}",
+    help="Use a documented reading in ohms. Leave blank if unknown."
 )
+st.title("VoltGuard AI | Battery health prototype")
+st.caption("SoH is a model estimate. Remaining life is a linear projection. Neither has independent field validation.")
+if internal_resistance_ohm is None:
+    st.info("Health estimate unavailable without resistance. Leave this blank if your vehicle does not report it.")
+    st.stop()
+
+mode = os.getenv("VOLTGUARD_MODEL", "rebuild")
+if mode not in {"saved", "rebuild"}:
+    st.error("VOLTGUARD_MODEL must be saved or rebuild.")
+    st.stop()
+try:
+    pipeline = load_pipeline(mode)
+except Exception as exc:
+    st.error(f"Cannot load model ({mode}): {exc}")
+    st.stop()
+st.caption("Model source: " + ("in-memory rebuild" if mode == "rebuild" else "saved pipeline"))
 
 fast_charge_ratio = fast_charge_pct / 100.0
 
@@ -229,9 +231,6 @@ else:
 
 r_ratio = internal_resistance_ohm / nominal_r0
 
-# Header
-st.title("⚡ VoltGuard AI | EV Battery Health & RUL Intelligence")
-st.markdown("Precision Electrochemical State-of-Health (SoH) and Remaining Useful Life (RUL) Prediction with Physics-Informed ML.")
 
 # Top Metric Cards
 col1, col2, col3, col4 = st.columns(4)
@@ -276,13 +275,13 @@ st.markdown("<br>", unsafe_allow_html=True)
 
 # Main Workspace Tabs
 tab1, tab2, tab3, tab4 = st.tabs([
-    "🔋 Live Diagnostics & Health Gauge",
+    "🔋 Health estimates",
     "💡 Prescriptive Advisory Logic",
     "🔍 Explainability & SHAP Insights",
     "📈 Model Benchmark Matrix"
 ])
 
-# TAB 1: Live Diagnostics & Health Gauge
+# TAB 1: Health estimates
 with tab1:
     diag_col1, diag_col2 = st.columns([1, 1])
 
@@ -324,7 +323,7 @@ with tab1:
 
         st.info(f"""
         **Vehicle & Battery Specifications ({car_model}):**
-        - **Nominal Cell Resistance**: 20.00 mΩ (Current reading: {internal_resistance_ohm * 1000:.2f} mΩ).
+        - **Assumed reference**: 20.00 mΩ (Entered value: {internal_resistance_ohm * 1000:.2f} mΩ).
         - **Pack Capacity**: {battery_capacity:.1f} kWh | **Installed Chemistry**: {battery_type}.
         - **Electrochemical Dynamics**: {
             'NMC cells offer outstanding specific energy density but are sensitive to rapid DC charging at elevated ambient heat.'
@@ -360,22 +359,12 @@ with tab2:
             f"Operating temperature is at **{operating_temp}°C**, well within the optimal electrochemical stability window (15°C – 28°C)."
         ))
 
-    # 2. Fast Charging Advisory
-    if fast_charge_pct > 50:
-        recovered_cycles = int(rul_cycles * 0.25)
-        advisories.append((
-            "advisory-danger",
-            "⚡ Severe Fast-Charging Penalty (Lithium Plating Risk)",
-            f"Fast-charge ratio is **{fast_charge_pct}%**. High DCFC frequency promotes lithium dendrite formation and active material dissolution. **Lifespan Recovery Action:** Reducing fast charging to under 25% is estimated to recover approximately **+{recovered_cycles:,} operational cycles**."
-        ))
-    elif fast_charge_pct > 30:
-        recovered_cycles = int(rul_cycles * 0.12)
+    if fast_charge_pct > 30:
         advisories.append((
             "advisory-caution",
-            "⚡ Moderate Fast-Charging Frequency",
-            f"Fast charging ratio is at **{fast_charge_pct}%**. Shifting to Level 2 AC overnight charging can preserve up to **+{recovered_cycles:,} cycles** of capacity."
+            "Fast charging frequency",
+            f"Fast charging accounts for {fast_charge_pct}% of sessions. The model cannot quantify cycles recovered by changing charging habits."
         ))
-
     # 3. Driving Style Advisory
     if driving_style == "Aggressive":
         advisories.append((
@@ -388,8 +377,8 @@ with tab2:
     if r_ratio > 1.35:
         advisories.append((
             "advisory-danger",
-            "📉 Significant Internal Resistance Growth",
-            f"Internal resistance has increased by **{((r_ratio - 1) * 100):.1f}%** over baseline (now {internal_resistance_ohm * 1000:.1f} mΩ). This indicates irreversible capacity loss and power fade under load. Schedule an authorized cell diagnostic check."
+            "Resistance above assumed reference",
+            f"The input is {r_ratio:.2f} times the shared reference. A single reading cannot establish resistance growth."
         ))
 
     for card_class, title, body in advisories:
@@ -424,16 +413,9 @@ with tab2:
             "Internal_Resistance_Ohm": float(internal_resistance_ohm)
         }])
         sim_soh = float(pipeline.predict(sim_input)[0])
-        sim_loss_rate = max(0.01, 100.0 - sim_soh) / max(1, charging_cycles)
-        sim_rul = int(max(0, sim_soh - eol_threshold) / sim_loss_rate)
-        gain = sim_rul - rul_cycles
-
-        st.metric(
-            label="Simulated RUL with Optimized Operation",
-            value=f"{sim_rul:,} cycles",
-            delta=f"{gain:+,} cycles vs Current",
-            delta_color="normal"
-        )
+        st.metric("Scenario SoH estimate", f"{sim_soh:.2f}%",
+                  delta=f"{sim_soh - predicted_soh:+.2f} percentage points")
+        st.caption("This compares model inputs. It cannot predict the benefit of changing habits.")
 
 # TAB 3: Explainability & SHAP Insights
 with tab3:
@@ -462,28 +444,18 @@ with tab3:
             st.image("eval_actual_vs_predicted.png", caption="Actual vs. Predicted SoH along the 45° diagonal line")
     with col_diag2:
         if os.path.exists("eval_residuals.png"):
-            st.image("eval_residuals.png", caption="Residuals vs. Predicted values confirming zero-centered error distribution")
+            st.image("eval_residuals.png", caption="Residuals versus predicted SoH")
 
 # TAB 4: Model Benchmark Matrix
 with tab4:
-    st.subheader("Cross-Validation & Model Benchmark Comparison")
-    st.markdown("Rigorous 5-fold cross-validation on 8,000 isolated training batteries with zero data leakage.")
-
-    bench_table = pd.DataFrame([
-        {"Model Architecture": "Ridge Regression (Baseline)", "CV R²": "0.9851 ± 0.0008", "CV RMSE": "0.3960%", "Test R²": "0.9840", "Test RMSE": "0.4119%"},
-        {"Model Architecture": "ElasticNet (Baseline)", "CV R²": "0.9790 ± 0.0015", "CV RMSE": "0.4709%", "Test R²": "0.9777", "Test RMSE": "0.4864%"},
-        {"Model Architecture": "Random Forest Regressor", "CV R²": "0.9877 ± 0.0012", "CV RMSE": "0.3595%", "Test R²": "0.9865", "Test RMSE": "0.3782%"},
-        {"Model Architecture": "LightGBM Regressor", "CV R²": "0.9876 ± 0.0015", "CV RMSE": "0.3604%", "Test R²": "0.9882", "Test RMSE": "0.3549%"},
-        {"Model Architecture": "XGBoost Regressor (Tuned Best)", "CV R²": "0.9880 ± 0.0012", "CV RMSE": "0.3560%", "Test R²": "0.9888", "Test RMSE": "0.3458%"}
-    ])
-    st.dataframe(bench_table, use_container_width=True, hide_index=True)
-
+    st.subheader("Offline model evaluation")
+    st.caption("Random holdout from the project CSV. Run benchmark.py to compare inputs and models. See docs/ML_AUDIT.md for details.")
     if metrics_data:
         st.success(f"""
-        **Final Tuned XGBoost Production Metrics:**
+        **Saved XGBoost holdout metrics:**
         - **Dataset Used**: `{metrics_data.get('dataset_used', 'ev_battery_degradation_v1.csv')}` ({metrics_data.get('n_samples', 10000):,} records)
-        - **Test R²**: `{metrics_data['test_metrics']['r2']:.4f}` (Explains 98.88% of SoH variance on unseen test vehicles)
-        - **Test RMSE**: `{metrics_data['test_metrics']['rmse']:.4f}%`
-        - **Test MAE**: `{metrics_data['test_metrics']['mae']:.4f}%`
-        - **Optimal Hyperparameters**: `{metrics_data['best_params']}`
+        - **Test R²**: `{metrics_data['test_metrics']['r2']:.4f}`
+        - **Test RMSE**: `{metrics_data['test_metrics']['rmse']:.4f} percentage points`
+        - **Test MAE**: `{metrics_data['test_metrics']['mae']:.4f} percentage points`
+        - **Selected parameters**: `{metrics_data['best_params']}`
         """)
