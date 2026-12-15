@@ -7,19 +7,49 @@
 [![Scikit-Learn](https://img.shields.io/badge/Library-Scikit--Learn-F7931E.svg)](https://scikit-learn.org/)
 [![SHAP](https://img.shields.io/badge/Explainability-SHAP-brightgreen.svg)](https://shap.readthedocs.io/)
 
-**VoltGuard AI** is a production-grade, physics-informed machine learning system designed to predict Electric Vehicle (EV) battery **State-of-Health (SoH %)** and **Remaining Useful Life (RUL in cycles)** from real operational telemetry. It incorporates strict **data leakage isolation**, electrochemical domain feature engineering, cross-validation benchmarking across 5 model architectures, SHAP explainability, and an interactive **Streamlit dashboard** with prescriptive battery preservation advisory logic.
+## Run the local battery API
+
+From the project root in PowerShell, use the prepared local environment.
+
+```powershell
+.\.venv\Scripts\python.exe -m backend
+```
+
+Open [interactive API docs](http://127.0.0.1:8000/docs), select **Authorize**, paste the temporary token printed in your terminal, and execute **POST /api/v1/battery/predict** with the example body. Check [model readiness](http://127.0.0.1:8000/health) if you receive a 503. Stop with Ctrl+C. The launcher uses a local in-memory rebuild and never writes the original pipeline.
+
+For a new checkout, create a Python 3.13 virtual environment and install the API dependencies first.
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend/requirements.txt
+.\.venv\Scripts\python.exe -m pytest tests -q
+```
+
+The package list targets the saved model versions. See the [ML audit](docs/ML_AUDIT.md) for the offline environment used for testing. Running Uvicorn directly with `backend.main:app` defaults to the pinned saved artifact and requires a private `VOLTGUARD_API_TOKEN` environment variable. The launcher generates a fresh credential on every run. Keep this prototype on loopback.
+
+## Platform development plan
+
+The current code includes the Streamlit prototype and a local battery prediction API. The P2P charging platform is in planning. Start with the [project vision](docs/PROJECT_VISION.md) and [first sprint](docs/DEVELOPMENT_ROADMAP.md).
+
+| Topic | Planning documents |
+| --- | --- |
+| Product and delivery | [Requirements](docs/SOFTWARE_REQUIREMENTS.md) · [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
+| Engineering | [Architecture](docs/SYSTEM_ARCHITECTURE.md) · [Database](docs/DATABASE_DESIGN.md) · [API contracts](docs/API_CONTRACTS.md) |
+| Evidence and review | [ML audit](docs/ML_AUDIT.md) · [Testing](docs/TESTING_STRATEGY.md) · [Risk register](docs/RISK_REGISTER.md) |
+
+The dashboard uses XGBoost to estimate battery state of health (SoH) and a linear formula to project remaining useful life (RUL). The saved scores below describe SoH on a random holdout from the project dataset. Independent field validation is pending.
 
 ---
 
 ## 📌 Executive Summary & Key Results
 
-- **Dataset**: `ev_battery_degradation_v1.csv` (**10,000 physics-grounded operational telemetry records** modeled on real-world vehicle profiles: Tesla Model 3, Ford Mustang Mach-E, Hyundai Ioniq 5, BYD Atto 3, and Wuling Air EV).
+- **Dataset**: `ev_battery_degradation_v1.csv` (**10,000 records** modeled on real-world vehicle profiles: Tesla Model 3, Ford Mustang Mach-E, Hyundai Ioniq 5, BYD Atto 3, and Wuling Air EV).
 - **Best Model**: Tuned Gradient Boosted Trees (`XGBRegressor`) enclosed in a custom Scikit-Learn end-to-end pipeline.
-- **Accuracy on Unseen Test Fleet (2,000 isolated vehicles)**:
+- **Results on the 2,000-row test split**:
   - **$R^2$ Score**: **`0.9888`** (explains 98.88% of battery degradation variance)
   - **Root Mean Squared Error (RMSE)**: **`0.3458%`**
   - **Mean Absolute Error (MAE)**: **`0.2719%`**
-- **Zero Data Leakage**: Target-derived attributes (`Battery_Status`) and vehicle identifiers (`Vehicle_ID`) are strictly excluded prior to fitting; transformers are calibrated exclusively on training splits.
+- **Leakage precautions**: Target-derived attributes (`Battery_Status`) and vehicle identifiers (`Vehicle_ID`) are strictly excluded prior to fitting; transformers are calibrated exclusively on training splits.
 
 ---
 
