@@ -70,7 +70,7 @@ def problem_response(request, exc):
 
 
 def create_app(loader=None):
-    mode = os.getenv("VOLTGUARD_MODEL", "saved")
+    mode = os.getenv("YAANIQ_MODEL", "saved")
     versions = {"saved": "soh-v1", "rebuild": "soh-v1-rebuilt"}
     version = versions[mode]
     load = loader or {"saved": load_saved, "rebuild": rebuild}[mode]
@@ -86,7 +86,7 @@ def create_app(loader=None):
         yield
         app.state.model = None
 
-    api = FastAPI(title="VoltGuard AI", lifespan=lifespan)
+    api = FastAPI(title="YAANIQ Battery Research", lifespan=lifespan)
     api.add_exception_handler(Problem, problem_response)
 
     @api.exception_handler(RequestValidationError)
@@ -99,7 +99,7 @@ def create_app(loader=None):
         return problem_response(request, Problem(422, "invalid_input", message))
 
     def authenticate(auth: HTTPAuthorizationCredentials | None = Depends(bearer)):
-        token = os.getenv("VOLTGUARD_API_TOKEN")
+        token = os.getenv("YAANIQ_API_TOKEN")
         if not token or not auth or not secrets.compare_digest(
             auth.credentials.encode(), token.encode()
         ):

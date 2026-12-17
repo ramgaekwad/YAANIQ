@@ -1,8 +1,8 @@
-# VoltGuard | EV charging marketplace
+# YAANIQ | EV charging marketplace
 
-VoltGuard helps drivers find a charger and reserve time with a host. The local demo uses eight fictional Pune listings. The map is illustrative and cannot provide directions.
+YAANIQ helps drivers find a charger and reserve time with a host. The local demo uses eight fictional Pune listings. The map is illustrative and cannot provide directions.
 
-**Payment stays between driver and host.** They arrange it independently, for example through their own UPI apps. VoltGuard displays an estimated price and manages the reservation. It does not initiate, collect, verify or refund money. No money changes hands in the demo.
+**Payment stays between driver and host.** They arrange it independently, for example through their own UPI apps. YAANIQ displays an estimated price and manages the reservation. It does not initiate, collect, verify or refund money. No money changes hands in the demo.
 
 ## Start here
 
@@ -13,6 +13,18 @@ VoltGuard helps drivers find a charger and reserve time with a host. The local d
 | Change the application | [Architecture](docs/SYSTEM_ARCHITECTURE.md) | [API contracts](docs/API_CONTRACTS.md) and [database design](docs/DATABASE_DESIGN.md) |
 | Verify a release | [Test plan](docs/TESTING_STRATEGY.md) | [Risk register](docs/RISK_REGISTER.md) |
 | Revisit the separate battery project | [ML audit and setup](docs/ML_AUDIT.md) | [Battery API example](docs/API_CONTRACTS.md#battery-research) |
+
+## Upgrading to YAANIQ
+
+Keep your existing `market.sqlite3`. Accounts, listings and bookings stay in place. Sign in again after restarting the server because the session cookie is now `yaaniq_session`.
+
+If you configured environment variables, move their values to the following names before restarting. The previous names are no longer read.
+
+| Variable | Purpose |
+| --- | --- |
+| `YAANIQ_COOKIE_SECURE` | Set to `true` for HTTPS deployments. Leave unset for local HTTP. |
+| `YAANIQ_API_TOKEN` | Private token for the separate battery API when started directly. |
+| `YAANIQ_MODEL` | Battery research model mode, either `saved` or `rebuild`. |
 
 ## Run Phase 1 locally
 

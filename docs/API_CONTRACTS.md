@@ -6,7 +6,7 @@
 
 [Live schema when running](http://127.0.0.1:8010/docs) · [Source](../backend/market.py)
 
-Use JSON and the same browser session. Registration and login set the HttpOnly `vg` cookie for 24 hours. Browsing is public. Listing changes and reservations require the cookie. The battery API token has no role here.
+Use JSON and the same browser session. Registration and login set the HttpOnly `yaaniq_session` cookie for 24 hours. Browsing is public. Listing changes and reservations require the cookie. The battery API token has no role here.
 
 | Method and path | Input | Success |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ Public station rows cannot be booked even if their owner is null. The client fil
 
 Marketplace errors use FastAPI's `detail` field. Successful bookings never depend on an external payment response. There are no payment endpoints or financial status fields. The value of `amount` is a quote only.
 
-### Contract decisions (Phase 0 / VG-201)
+### Contract decisions (Phase 0 / YAANIQ-201)
 
 | ID | Decision |
 | --- | --- |
@@ -55,7 +55,7 @@ Marketplace errors use FastAPI's `detail` field. Successful bookings never depen
 | G2 | `422` is returned for malformed or static validation failures (`closes <= opens`, invalid ISO dates, invalid `hours` or `buffer_minutes`, incomplete 7-day schedules). `409` is returned for time/state conflicts (outside opening/weekday hours, blackout day, slot already taken including cross-midnight buffers, start hour already passed, stale status, incompatible station/schedule edits with live bookings, or archiving with live bookings). |
 | G3 | Pausing a listing keeps `Confirmed` bookings intact and auto-declines pending `Requested` bookings in the same transaction, notifying affected drivers. |
 | G4 | SQLite booking columns remain `start`/`end` in Phase 1 and will rename to `start_hour`/`end_hour` in the Phase 2 migration (`0002_visits.sql`). |
-| G5 | Session tokens are stored hashed (SHA-256) in `sessions.token`; cookies use `HttpOnly`, `SameSite=Strict`, and `Secure` when `VOLTGUARD_COOKIE_SECURE=true`. |
+| G5 | Session tokens are stored hashed (SHA-256) in `sessions.token`; cookies use `HttpOnly`, `SameSite=Strict`, and `Secure` when `YAANIQ_COOKIE_SECURE=true`. |
 | G6 | Cancellation is allowed for `Requested` and `Confirmed` bookings in Phase 1; Phase 2 will disallow cancellation once `Active`. |
 | G7 | `POST /api/logout` remains at `/api/logout` for compatibility. `POST /api/notifications/read-all` marks all unread notifications for the signed-in user as read. |
 

@@ -26,7 +26,7 @@ plt.rcParams["font.size"] = 11
 
 def main():
     print("=" * 70)
-    print("VOLTGUARD AI: EV BATTERY TELEMETRY PIPELINE (PHASES 2 - 5)")
+    print("YAANIQ: EV BATTERY TELEMETRY PIPELINE (PHASES 2 - 5)")
     print("Dataset: ev_battery_degradation_v1.csv")
     print("=" * 70)
 

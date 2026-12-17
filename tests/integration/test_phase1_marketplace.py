@@ -25,9 +25,9 @@ def env(tmp_path):
 def register(client: TestClient, name: str, password: str = "example-only") -> dict[str, str]:
     res = client.post("/api/account/register", json={"name": name, "password": password})
     assert res.status_code == 200
-    token = client.cookies["vg"]
+    token = client.cookies["yaaniq_session"]
     client.cookies.clear()
-    return {"Cookie": "vg=" + token}
+    return {"Cookie": "yaaniq_session=" + token}
 
 
 def full_week(opens: int = 0, closes: int = 24, overrides: dict[int, tuple[int, int, bool]] | None = None):
@@ -41,7 +41,10 @@ def full_week(opens: int = 0, closes: int = 24, overrides: dict[int, tuple[int, 
 
 def test_browser_assets_and_initial_market_smoke(env):
     client, _, _ = env
-    assert client.get("/").status_code == 200
+    page = client.get("/")
+    assert page.status_code == 200
+    assert "<title>YAANIQ" in page.text
+    assert client.get("/openapi.json").json()["info"]["title"] == "YAANIQ Charging"
     js = client.get("/market.js")
     assert js.status_code == 200 and "const paths" in js.text
     css = client.get("/style.css")

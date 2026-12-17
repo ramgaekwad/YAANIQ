@@ -1,16 +1,16 @@
-# VoltGuard | Implementation plan v2
+# YAANIQ | Implementation plan v2
 
 17 December 2026 · Reviewed local main at `2877605` plus working changes · Two contributors
 
 **Next milestone** — A host publishes a home charger, two drivers request the same slot, one gets confirmed, and all three see the correct result after refresh. The first release gate is a working browser and a reproducible checkout. Phase 2 adds a simulated visit after that gate passes.
 
-This revises `VoltGuard_Implementation_Plan.md` against the current folder. It retains the original task and test IDs. Checkboxes describe future work. The findings below describe this snapshot. A owns backend and data, B owns browser and UX. Both sign off integration.
+This revises the original implementation plan against the current folder. Phase 2 tasks use the YAANIQ prefix and retain their original numbers. Checkboxes describe future work. The findings below describe this snapshot. A owns backend and data, B owns browser and UX. Both sign off integration.
 
 ## 1. Scope and baseline
 
-VoltGuard helps drivers in India find compatible charging points and reserve time at host locations. One account can drive and host. It cannot book its own listing. The prototype uses standalone FastAPI, SQLite and plain JavaScript on port 8010. Use fictional data only. The eight Pune examples comprise five instant-confirmation homes and three view-only public points on an illustrative SVG. User-created homes require approval.
+YAANIQ helps drivers in India find compatible charging points and reserve time at host locations. One account can drive and host. It cannot book its own listing. The prototype uses standalone FastAPI, SQLite and plain JavaScript on port 8010. Use fictional data only. The eight Pune examples comprise five instant-confirmation homes and three view-only public points on an illustrative SVG. User-created homes require approval.
 
-**Payments stay entirely between participants.** Show “Estimated cost ₹120. Arrange payment directly with the host outside VoltGuard.” for two hours at ₹60/hour. Participants may independently choose UPI. Exclude payment initiation, QR codes, handles, links, proofs, receipts, payment state, verification and commissions. The server calculates and freezes the whole-rupee estimate when requested. Visit duration never silently changes it.
+**Payments stay entirely between participants.** Show “Estimated cost ₹120. Arrange payment directly with the host outside YAANIQ.” for two hours at ₹60/hour. Participants may independently choose UPI. Exclude payment initiation, QR codes, handles, links, proofs, receipts, payment state, verification and commissions. The server calculates and freezes the whole-rupee estimate when requested. Visit duration never silently changes it.
 
 Battery prediction on ports 8000/8501 stays separate and paused pending representative field validation. No model dependency, battery score, real charger control, metering or public deployment in the demo.
 
@@ -60,7 +60,7 @@ Reproduced with a temporary SQLite database, distinct accounts and an injected c
 
 - [ ] **1A · A · R1** Centralize interval calculation and overlap queries in the booking service. Convert IST date plus hour to absolute instants. Hour 24 is next-day midnight. Compare half-open intervals padded once at the end. Include neighboring days in availability, reservation, approval and automatic declines. Acquire `BEGIN IMMEDIATE` before rereading state and time. Commit confirmation, competing declines and inbox entries together. Pending requests can compete. Confirmed and later Active occupancy block conflicts. With a 12:00 finish and 15-minute buffer, the next whole-hour start is 13:00. Defer fractional starts.
 - [ ] **1B · A+B · R2/R3** PATCH sends changed fields only. Track inherited versus overridden weekdays. Preserve ambiguous legacy overrides. Use explicit reset to inherit defaults. PUT requires seven unique weekdays (Monday 0 through Sunday 6) and an explicit blackout list. Missing fields return 422. Only an explicit empty list clears blackouts. Validate the resulting schedule, area, plug, power and buffer against Requested, Confirmed and later Active bookings inside the same transaction. Block incompatible changes. Snapshot title, terms and quote on request. Preserve old quotes and mark unavailable historical terms unknown.
-- [ ] **1C · A · P1-1/3/5/8** Test case-insensitive unique names, password validation, salted scrypt, hashed 24-hour sessions, expiry and logout. Check owner and participant permissions on every mutation. Pause atomically declines pending requests with notifications and retains confirmations. Resume never revives declined requests. Archive hides a listing and preserves history. Block live bookings. Bring due-booking cleanup from VG-202 forward before declaring archive complete so stale rows cannot block forever.
+- [ ] **1C · A · P1-1/3/5/8** Test case-insensitive unique names, password validation, salted scrypt, hashed 24-hour sessions, expiry and logout. Check owner and participant permissions on every mutation. Pause atomically declines pending requests with notifications and retains confirmations. Resume never revives declined requests. Archive hides a listing and preserves history. Block live bookings. Bring due-booking cleanup from YAANIQ-202 forward before declaring archive complete so stale rows cannot block forever.
 - [ ] **1D · B · P1-2/11–14** Feed map and list from one name, area, source and plug filter. Reselect visibly or show an empty state. Provide keyboard operation, focus return, labels and accessible status messages. Poll every 20 seconds when visible with no dialog open. Prevent overlapping requests, discard stale responses after logout and refresh after writes. Preserve form input on failure. Verify unread counts, individual read and read-all across accounts. Show direct-payment wording beside estimates throughout.
 - [ ] **1E · Both** Validate server-side hours, plug and area choices, price ₹1–5,000, power above 0 through 350 kW, duration 1–4 whole hours, buffers 0/15/30 minutes and today through day +7 inclusive in IST. Today requires a later hour. Check 401 signed out, 403 forbidden, 404 hidden/missing, 422 malformed/static and 409 stale/time conflicts. Test day +8 and exactly closing time. Do not trust browser prices.
 
@@ -80,7 +80,7 @@ Run a browser test at 360 and 1280 px using three isolated profiles. Host publis
 
 The following rules are proposed. Agree on timing and exception handling before implementing the visit UI. Pull only the expiry foundation into Phase 1.
 
-### VG-201 · Both · one transition contract
+### YAANIQ-201 · Both · one transition contract
 
 | Current | Actor and condition | Result |
 |---|---|---|
@@ -98,10 +98,10 @@ Extend the existing transition table. Terminal states cannot reopen. Record acto
 
 ### Delivery sequence
 
-1. **VG-202 · A** Add versioned SQLite migrations with backups and restoration checks. Test fresh install, upgrade and rerun. Preserve IDs, hashes and quotes. Update status constraints. Apply G4 hour-column rename with matching queries while preserving API fields. Add booking events, code records and charging sessions. Read the clock after obtaining the write lock. Expire due rows before reads and mutations, including archive. Commit due transitions even if the requested action is rejected. An optional sweep improves timeliness. Test exact boundaries without sleeps.
-2. **VG-203 · B** In parallel after VG-201, build fixtures for driver bookings, host requests, code display, redemption, active visit and summary. Include loading, empty, offline, expired, locked, conflict and retry views. Reload reconstructs state from the server. Keep sensitive codes out of URLs, persistent browser storage and logs.
-3. **VG-204 · A** Register explicit POST paths under `/api/bookings/{id}/` for `code`, `start` and `complete` before the existing generic POST action route, or replace that route with explicit handlers. Otherwise the generic action validator can reject new actions. Add participant-only GET `summary`. Test routing through FastAPI.
-4. **VG-205 · Both** Run T05–T08 with independent sessions, including two concurrent starts and a dropped completion response. Use a host-created listing because seeded owners cannot sign in normally. Disable visit actions for unattended examples and explain the demo limitation.
+1. **YAANIQ-202 · A** Add versioned SQLite migrations with backups and restoration checks. Test fresh install, upgrade and rerun. Preserve IDs, hashes and quotes. Update status constraints. Apply G4 hour-column rename with matching queries while preserving API fields. Add booking events, code records and charging sessions. Read the clock after obtaining the write lock. Expire due rows before reads and mutations, including archive. Commit due transitions even if the requested action is rejected. An optional sweep improves timeliness. Test exact boundaries without sleeps.
+2. **YAANIQ-203 · B** In parallel after YAANIQ-201, build fixtures for driver bookings, host requests, code display, redemption, active visit and summary. Include loading, empty, offline, expired, locked, conflict and retry views. Reload reconstructs state from the server. Keep sensitive codes out of URLs, persistent browser storage and logs.
+3. **YAANIQ-204 · A** Register explicit POST paths under `/api/bookings/{id}/` for `code`, `start` and `complete` before the existing generic POST action route, or replace that route with explicit handlers. Otherwise the generic action validator can reject new actions. Add participant-only GET `summary`. Test routing through FastAPI.
+4. **YAANIQ-205 · Both** Run T05–T08 with independent sessions, including two concurrent starts and a dropped completion response. Use a host-created listing because seeded owners cannot sign in normally. Disable visit actions for unattended examples and explain the demo limitation.
 
 **Proposed code policy** — Only the confirmed driver may request a six-digit cryptographically random code from 15 minutes before start until end. Valid for five minutes capped at scheduled end. Explain early expiry before issuance. Allow three issues per booking, 60 seconds between issues and five wrong attempts per issue. Apply aggregate limits per account and booking. Store a keyed HMAC bound to booking and issue version with a separate server secret. Compare in constant time. Invalidate previous, expired or locked codes before replacement. Enforce a unique live code per booking where consumed and invalidated timestamps are both null.
 

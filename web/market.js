@@ -207,7 +207,7 @@ function booking(s) {
     }
     fields.start.innerHTML = options(available, fields.start.value) || `<option value="">${win.closed ? win.reason : 'No slots'}</option>`
     const total = duration * s.price
-    $('#quote-copy').textContent = `Estimated cost ₹${total}. Arrange payment directly with the host outside VoltGuard.`
+    $('#quote-copy').textContent = `Estimated cost ₹${total}. Arrange payment directly with the host outside YAANIQ.`
     $('dialog .primary').disabled = !available.length
     $('dialog .primary').textContent = (s.instant ? 'Confirm booking' : 'Request host approval') + ' · Est. ₹' + total
   }
@@ -314,8 +314,8 @@ function dashboard() {
   ${!data.user ? '<p>Sign in to view your ' + (host ? 'listings and requests' : 'reservations') + '.</p><button type="button" class="primary" id="enter">Sign in</button>' :
     (host ? `<button type="button" class="primary" id="publish">+ List a charger</button>
     ${data.stations.filter(s => s.mine).map(s => `<article><div><strong>${esc(s.title)}</strong><p>${data.areas[s.area]} · ₹${s.price}/hr est. · ${s.enabled ? 'Listed' : 'Paused'}${s.buffer_minutes ? ` · ${s.buffer_minutes}m buffer` : ''}</p></div>
-    <div class="actions"><button type="button" data-edit="${s.id}">Edit</button><button type="button" data-schedule="${s.id}">Schedule</button>${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button type="button" data-archive="${s.id}">Archive</button></div></article>`).join('')}<h2>Booking requests</h2>` : '<p class="quote-note">Estimated costs only. Arrange payment directly with the host outside VoltGuard.</p>') +
-    (bookings.map(b => `<article><div><small>#${b.id} · ${b.status}${b.plug ? ` · ${b.plug} · ${b.kw} kW` : ''}</small><strong>${esc(b.title)}</strong><p>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST · Estimated cost ₹${b.amount}. Arrange payment directly outside VoltGuard.</p></div>
+    <div class="actions"><button type="button" data-edit="${s.id}">Edit</button><button type="button" data-schedule="${s.id}">Schedule</button>${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button type="button" data-archive="${s.id}">Archive</button></div></article>`).join('')}<h2>Booking requests</h2>` : '<p class="quote-note">Estimated costs only. Arrange payment directly with the host outside YAANIQ.</p>') +
+    (bookings.map(b => `<article><div><small>#${b.id} · ${b.status}${b.plug ? ` · ${b.plug} · ${b.kw} kW` : ''}</small><strong>${esc(b.title)}</strong><p>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST · Estimated cost ₹${b.amount}. Arrange payment directly outside YAANIQ.</p></div>
     <div class="actions">${(host && b.status === 'Requested' ? ['accept', 'decline'] : ['Confirmed', 'Requested'].includes(b.status) ? ['cancel'] : []).map(a => action('bookings/' + b.id + '/' + a, a)).join('')}</div></article>`).join('') || '<p>No reservations yet.</p>')}
   </section>`
   if ($('#enter')) $('#enter').onclick = () => auth()

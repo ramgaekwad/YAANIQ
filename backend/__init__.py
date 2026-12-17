@@ -1,1 +1,1 @@
-"""VoltGuard prototype API."""
+"""YAANIQ prototype API."""

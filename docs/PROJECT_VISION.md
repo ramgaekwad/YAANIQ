@@ -6,7 +6,7 @@
 
 Help drivers in India discover compatible charging facilities and reserve a time with a participating host. Give hosts a way to list availability and decide who can reserve a slot. The first demo uses fictional Pune neighbourhood listings. A real pilot city is still undecided.
 
-**Drivers and hosts arrange payment directly outside VoltGuard.** UPI is one example they may choose. The app has no payment step, platform fee, payout or proof-of-payment process. Neither party needs to disclose financial details to VoltGuard.
+**Drivers and hosts arrange payment directly outside YAANIQ.** UPI is one example they may choose. The app has no payment step, platform fee, payout or proof-of-payment process. Neither party needs to disclose financial details to YAANIQ.
 
 ## Driver path
 
@@ -29,7 +29,7 @@ Help drivers in India discover compatible charging facilities and reserve a time
 | --- | --- |
 | ₹120 estimated | Two booked hours at ₹60/hour. No transfer has occurred through the app. |
 | Requested | The host can accept or decline. Other drivers may also request this time. |
-| Confirmed | The time is reserved. Payment status is unknown to VoltGuard. |
+| Confirmed | The time is reserved. Payment status is unknown to YAANIQ. |
 | Cancelled | The reservation is released. External arrangements remain between the parties. |
 | Completed, planned for Phase 2 | The visit ended. This is neither a payment confirmation nor an invoice. |
 

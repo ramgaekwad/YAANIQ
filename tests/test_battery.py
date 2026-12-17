@@ -17,8 +17,8 @@ AUTH = {"Authorization": "Bearer test-only"}
 
 @pytest.fixture(autouse=True)
 def settings(monkeypatch):
-    monkeypatch.setenv("VOLTGUARD_API_TOKEN", "test-only")
-    monkeypatch.setenv("VOLTGUARD_MODEL", "rebuild")
+    monkeypatch.setenv("YAANIQ_API_TOKEN", "test-only")
+    monkeypatch.setenv("YAANIQ_MODEL", "rebuild")
 
 
 def test_prediction_parity():
@@ -26,6 +26,7 @@ def test_prediction_parity():
     direct = float(model.predict(pd.DataFrame([SAMPLE]))[0])
     with TestClient(create_app(lambda: model), headers=AUTH) as client:
         schema = client.get("/openapi.json").json()
+        assert schema["info"]["title"] == "YAANIQ Battery Research"
         assert schema["components"]["schemas"]["Profile"]["examples"] == [SAMPLE]
         result = client.post(URL, json=SAMPLE)
         assert result.status_code == 200
@@ -56,7 +57,7 @@ def test_auth(offline, monkeypatch):
     offline.headers.clear()
     assert offline.post(URL, json=SAMPLE).status_code == 401
     assert offline.post(URL, json=SAMPLE, headers={"Authorization": "Bearer bad"}).status_code == 401
-    monkeypatch.delenv("VOLTGUARD_API_TOKEN")
+    monkeypatch.delenv("YAANIQ_API_TOKEN")
     assert offline.post(URL, json=SAMPLE, headers=AUTH).status_code == 401
 
 

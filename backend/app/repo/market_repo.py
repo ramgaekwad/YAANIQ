@@ -218,19 +218,19 @@ class MarketRepo:
             db.execute("BEGIN IMMEDIATE")
             now = clock()
             self.expire_due(db, now)
-            db.execute("SAVEPOINT vg_op")
+            db.execute("SAVEPOINT yaaniq_op")
             try:
                 yield db, now
             except HTTPException:
-                db.execute("ROLLBACK TO SAVEPOINT vg_op")
-                db.execute("RELEASE SAVEPOINT vg_op")
+                db.execute("ROLLBACK TO SAVEPOINT yaaniq_op")
+                db.execute("RELEASE SAVEPOINT yaaniq_op")
                 db.commit()
                 raise
             except Exception:
                 db.rollback()
                 raise
             else:
-                db.execute("RELEASE SAVEPOINT vg_op")
+                db.execute("RELEASE SAVEPOINT yaaniq_op")
                 db.commit()
         finally:
             db.close()

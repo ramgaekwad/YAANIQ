@@ -7,14 +7,14 @@ A and B are proposed roles for two contributors. Choose names and weekly capacit
 | Phase | A — backend and data | B — interface and user flows | Joint checkpoint |
 | --- | --- | --- | --- |
 | 1 · Local demo | Reproduce reservations and conflicts in isolated tests | Walk through two browser profiles and narrow screens | Document gaps and agree on lifecycle |
-| 2 · Simulated visits | VG-202 expiry and VG-204 session transactions | VG-203 timing, check-in and summary screens | VG-201 rules and VG-205 end-to-end walkthrough |
+| 2 · Simulated visits | YAANIQ-202 expiry and YAANIQ-204 session transactions | YAANIQ-203 timing, check-in and summary screens | YAANIQ-201 rules and YAANIQ-205 end-to-end walkthrough |
 | 3 · Real maps | Schema migration, spatial queries and unit locks | Map display, connector filters, location privacy and list fallback | Validate the same stations and schedules on both surfaces |
 | 4 · Trust | Role controls, moderation history and notification delivery | Host review, reports and support views | Trace one report to resolution |
 | 5 · Pilot | Deployment, backups, monitoring and rollback | Browser checks, participant guidance and feedback | Record pilot go or defer decision |
 
 ## Shared scope
 
-The driver and host arrange payment themselves outside VoltGuard. A maintains the price estimate and booking state. B labels prices as estimates and visit records as session summaries. Neither contributor builds payment collection, verification or reconciliation. Battery research remains separate.
+The driver and host arrange payment themselves outside YAANIQ. A maintains the price estimate and booking state. B labels prices as estimates and visit records as session summaries. Neither contributor builds payment collection, verification or reconciliation. Battery research remains separate.
 
 ## Working agreement
 

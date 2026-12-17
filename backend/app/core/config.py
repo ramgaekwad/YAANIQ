@@ -30,10 +30,10 @@ SEED = [
 
 DEMO_HOST_NAME = "demo_host"
 ALLOWED_HOSTS = ["localhost", "127.0.0.1", "testserver"]
-COOKIE_NAME = "vg"
+COOKIE_NAME = "yaaniq_session"
 SESSION_TTL_SECONDS = 86400
 
 
 def cookie_secure() -> bool:
     """Enable Secure cookie flag outside localhost development when configured."""
-    return os.getenv("VOLTGUARD_COOKIE_SECURE", "").lower() in {"1", "true", "yes"}
+    return os.getenv("YAANIQ_COOKIE_SECURE", "").lower() in {"1", "true", "yes"}

@@ -1,1 +1,1 @@
-"""Modular VoltGuard charging marketplace application package."""
+"""Modular YAANIQ charging marketplace application package."""

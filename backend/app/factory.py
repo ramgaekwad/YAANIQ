@@ -24,7 +24,7 @@ def create_market_app(
         repo.init_schema()
         yield
 
-    api = FastAPI(title="VoltGuard Charging", lifespan=lifespan)
+    api = FastAPI(title="YAANIQ Charging", lifespan=lifespan)
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
     api.include_router(build_router(repo, clock))
     api.mount("/", StaticFiles(directory=ROOT / "web", html=True))

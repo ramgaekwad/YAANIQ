@@ -42,7 +42,7 @@ In Phase 2, reject cancellation after check-in. A late active visit must block a
 
 ## Proposed interface copy
 
-- **Booking** — “Estimated cost ₹120. Arrange payment directly with the host outside VoltGuard.”
+- **Booking** — “Estimated cost ₹120. Arrange payment directly with the host outside YAANIQ.”
 - **Confirmation** — “Your time is reserved.”
 - **Completion** — “Visit completed. This summary records your charging session only.”
 - **Cancellation** — “Reservation cancelled. Contact the host about any separate arrangements.”

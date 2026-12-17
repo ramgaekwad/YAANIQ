@@ -16,9 +16,9 @@ def market(tmp_path):
 def register(client, name):
     r = client.post("/api/account/register", json={"name": name, "password": "example-only"})
     assert r.status_code == 200
-    token = client.cookies["vg"]
+    token = client.cookies["yaaniq_session"]
     client.cookies.clear()
-    return {"Cookie": "vg=" + token}
+    return {"Cookie": "yaaniq_session=" + token}
 
 
 def slot(station, start=10):

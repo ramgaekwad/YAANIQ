@@ -4,7 +4,7 @@
 
 This is the phase order for both contributors. Phase 1 is the existing local demo. All later phases are proposed. The old battery-first schedule is retired. Set dates after agreeing on weekly availability.
 
-**Across all phases** drivers and hosts handle payment independently outside VoltGuard. The application can show a price estimate. No gateway, payment verification, commission, refund workflow or payment receipt is planned.
+**Across all phases** drivers and hosts handle payment independently outside YAANIQ. The application can show a price estimate. No gateway, payment verification, commission, refund workflow or payment receipt is planned.
 
 ## Phase 1 — Local discovery and reservations
 
@@ -18,11 +18,11 @@ This is the phase order for both contributors. Phase 1 is the existing local dem
 
 | Ticket | Owner | Depends on | Result to demonstrate |
 | --- | --- | --- | --- |
-| VG-201 | Both | Phase 1 walkthrough | Agree on allowed transitions, time limits and event names in the [requirements](SOFTWARE_REQUIREMENTS.md). |
-| VG-202 | A | VG-201 | Expire outstanding requests and unused reservations. Reject late actions using server time. |
-| VG-203 | B | VG-201 | Show expired, active and completed states using fixtures. Include the direct-payment notice and summary wording. |
-| VG-204 | A | VG-202 | Add single-use check-in and retry-safe completion. Persist actual start and end times. |
-| VG-205 | Both | VG-203, VG-204 | Connect the screens and run T05–T08 with separate accounts. |
+| YAANIQ-201 | Both | Phase 1 walkthrough | Agree on allowed transitions, time limits and event names in the [requirements](SOFTWARE_REQUIREMENTS.md). |
+| YAANIQ-202 | A | YAANIQ-201 | Expire outstanding requests and unused reservations. Reject late actions using server time. |
+| YAANIQ-203 | B | YAANIQ-201 | Show expired, active and completed states using fixtures. Include the direct-payment notice and summary wording. |
+| YAANIQ-204 | A | YAANIQ-202 | Add single-use check-in and retry-safe completion. Persist actual start and end times. |
+| YAANIQ-205 | Both | YAANIQ-203, YAANIQ-204 | Connect the screens and run T05–T08 with separate accounts. |
 
 **Exit check** — Participants see the same booking ID, times and estimate. Repeating checkout creates one summary. No money is requested or tracked.
 

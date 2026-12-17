@@ -8,7 +8,7 @@ from backend.model import load_saved, rebuild
 
 # Page Configuration
 st.set_page_config(
-    page_title="VoltGuard AI | EV Battery Health & RUL Intelligence",
+    page_title="YAANIQ | EV Battery Health & RUL Intelligence",
     page_icon="⚡",
     layout="wide",
     initial_sidebar_state="expanded"
@@ -165,15 +165,15 @@ internal_resistance_ohm = st.sidebar.number_input(
     format="%.4f", key=f"resistance_{car_model}",
     help="Use a documented reading in ohms. Leave blank if unknown."
 )
-st.title("VoltGuard AI | Battery health prototype")
+st.title("YAANIQ | Battery health prototype")
 st.caption("SoH is a model estimate. Remaining life is a linear projection. Neither has independent field validation.")
 if internal_resistance_ohm is None:
     st.info("Health estimate unavailable without resistance. Leave this blank if your vehicle does not report it.")
     st.stop()
 
-mode = os.getenv("VOLTGUARD_MODEL", "rebuild")
+mode = os.getenv("YAANIQ_MODEL", "rebuild")
 if mode not in {"saved", "rebuild"}:
-    st.error("VOLTGUARD_MODEL must be saved or rebuild.")
+    st.error("YAANIQ_MODEL must be saved or rebuild.")
     st.stop()
 try:
     pipeline = load_pipeline(mode)

@@ -20,7 +20,7 @@ Review these open risks at each phase exit. A owns backend and data. B owns the 
 
 ## Direct-payment support boundary
 
-VoltGuard can investigate a booking error, misleading listing or reported misconduct. Drivers and hosts handle money directly, for example via their own UPI apps. The platform cannot verify or reverse those transfers. Do not ask participants to upload financial evidence. A cancellation only releases the reservation. Review product wording with the pilot team before real use.
+YAANIQ can investigate a booking error, misleading listing or reported misconduct. Drivers and hosts handle money directly, for example via their own UPI apps. The platform cannot verify or reverse those transfers. Do not ask participants to upload financial evidence. A cancellation only releases the reservation. Review product wording with the pilot team before real use.
 
 ## Pilot decision
 

@@ -122,7 +122,7 @@ These are local [benchmark](../benchmark.py) results, separate from the [saved r
 ### Model loading
 
 - **Local rebuild** is the default for the launcher and dashboard. It uses the original split and selected hyperparameters, checks the feature names and compares holdout MAE with the reference within 0.001 percentage points. It leaves the pickle untouched. This check cannot establish identical predictions.
-- **Saved artifact** is the default for direct Uvicorn imports of `backend.main:app`. Set a private `VOLTGUARD_API_TOKEN` for that path. The loader checks SHA-256 and requires scikit-learn 1.9.0 and XGBoost 3.4.1 before deserialization. Exact-version loading remains unverified. Never load untrusted pickle files.
+- **Saved artifact** is the default for direct Uvicorn imports of `backend.main:app`. Set a private `YAANIQ_API_TOKEN` for that path. The loader checks SHA-256 and requires scikit-learn 1.9.0 and XGBoost 3.4.1 before deserialization. Exact-version loading remains unverified. Never load untrusted pickle files.
 - On a 503, check the startup log, package versions and artifact digest. The backend dependency file targets saved mode. The [audit](ML_AUDIT.md) records the versions actually tested offline. A fresh installation has not been verified.
 
 ## Research files
