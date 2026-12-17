@@ -13,12 +13,18 @@ Use JSON and the same browser session. Registration and login set the HttpOnly `
 | POST /api/account/register | name, password | 200 with user id and session cookie |
 | POST /api/account/login | name, password | 200 with user id and session cookie |
 | POST /api/logout | No body required | 200 and session revoked |
-| GET /api/market | No parameters | 200 with user, areas, now, stations, bookings and busy slots |
-| POST /api/stations | title, area, plug, kw, price, opens, closes | 201 with listing id |
-| POST /api/stations/{id}/pause or /resume | Owner only | 200 |
+| GET /api/market | No parameters | 200 with user, areas, now, stations (with schedule, blackouts, buffer_minutes), bookings, busy slots, notifications |
+| POST /api/stations | title, area, plug, kw, price, opens, closes, optional buffer_minutes | 201 with listing id |
+| PATCH /api/stations/{id} | Owner only; optional title, area, plug, kw, price, opens, closes, buffer_minutes, reset_schedule | 200 (existing quotes stay frozen; 409 if live bookings incompatible) |
+| PUT /api/stations/{id}/schedule | Owner only; 7 unique weekdays (0–6) and explicit blackouts list | 200 (422 if incomplete; 409 if live bookings fall outside) |
+| DELETE /api/stations/{id} | Owner only; soft-delete when no live Requested/Confirmed/Active bookings | 200 (or 409 if live bookings exist) |
+| POST /api/stations/{id}/pause or /resume | Owner only; pause auto-declines pending Requested bookings | 200 |
 | POST /api/bookings | station, day, start, hours | 201 with id and Requested or Confirmed status |
 | POST /api/bookings/{id}/accept or /decline | Host only | 200 with new status |
 | POST /api/bookings/{id}/cancel | Driver or host | 200 with Cancelled status |
+| GET /api/notifications | Authenticated user | 200 with recent in-app notifications |
+| POST /api/notifications/{id}/read | Authenticated user | 200 |
+| POST /api/notifications/read-all | Authenticated user | 200 |
 
 ### Request sequence
 
@@ -40,6 +46,18 @@ Public station rows cannot be booked even if their owner is null. The client fil
 | 422 | Invalid fields or opening hours | Correct the request |
 
 Marketplace errors use FastAPI's `detail` field. Successful bookings never depend on an external payment response. There are no payment endpoints or financial status fields. The value of `amount` is a quote only.
+
+### Contract decisions (Phase 0 / VG-201)
+
+| ID | Decision |
+| --- | --- |
+| G1 | A system account `demo_host` (`is_system=1`, login disabled, username reserved) owns the 5 seeded home chargers while keeping instant confirmation (`instant=1`). Upgrades do not transfer ownership to any pre-existing non-system `demo_host` user. Public stations have `owner=NULL` and remain view-only. |
+| G2 | `422` is returned for malformed or static validation failures (`closes <= opens`, invalid ISO dates, invalid `hours` or `buffer_minutes`, incomplete 7-day schedules). `409` is returned for time/state conflicts (outside opening/weekday hours, blackout day, slot already taken including cross-midnight buffers, start hour already passed, stale status, incompatible station/schedule edits with live bookings, or archiving with live bookings). |
+| G3 | Pausing a listing keeps `Confirmed` bookings intact and auto-declines pending `Requested` bookings in the same transaction, notifying affected drivers. |
+| G4 | SQLite booking columns remain `start`/`end` in Phase 1 and will rename to `start_hour`/`end_hour` in the Phase 2 migration (`0002_visits.sql`). |
+| G5 | Session tokens are stored hashed (SHA-256) in `sessions.token`; cookies use `HttpOnly`, `SameSite=Strict`, and `Secure` when `VOLTGUARD_COOKIE_SECURE=true`. |
+| G6 | Cancellation is allowed for `Requested` and `Confirmed` bookings in Phase 1; Phase 2 will disallow cancellation once `Active`. |
+| G7 | `POST /api/logout` remains at `/api/logout` for compatibility. `POST /api/notifications/read-all` marks all unread notifications for the signed-in user as read. |
 
 ## Phase 2 — Proposed visit endpoints
 

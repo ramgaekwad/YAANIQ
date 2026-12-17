@@ -1,0 +1,26 @@
+name: Marketplace CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install marketplace and dev dependencies
+        run: python -m pip install --upgrade pip && pip install -r backend/market-requirements.txt -r backend/dev-requirements.txt
+      - name: Lint and format check
+        run: ruff check backend/app backend/market.py tests/unit tests/integration tests/test_market.py
+      - name: Check browser JS syntax
+        run: node --check web/market.js
+      - name: Run marketplace unit, integration, and smoke tests
+        run: python -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider

@@ -1,0 +1,742 @@
+"""Marketplace API routes and Pydantic schemas."""
+from datetime import date, timedelta
+import sqlite3
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..core.clock import Clock
+from ..core.config import AREAS, COOKIE_NAME, DEMO_HOST_NAME, SESSION_TTL_SECONDS, cookie_secure
+from ..core.security import hash_password, hash_token, new_session_token, verify_password
+from ..repo.market_repo import MarketRepo
+from ..services.booking_rules import next_status, overlaps, quote, valid_window
+
+
+class Payload(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+
+
+class Account(BaseModel):
+    name: str = Field(pattern=r"^[A-Za-z0-9_-]{3,24}$")
+    password: str = Field(min_length=8, max_length=128)
+
+
+class StationCreate(Payload):
+    title: str = Field(min_length=3, max_length=50)
+    area: int = Field(ge=0, lt=len(AREAS))
+    plug: Literal["Type 2", "CCS2"]
+    kw: float = Field(gt=0, le=350)
+    price: int = Field(gt=0, le=5000)
+    opens: int = Field(ge=0, le=23)
+    closes: int = Field(ge=1, le=24)
+    buffer_minutes: Literal[0, 15, 30] = 0
+
+
+class StationUpdate(Payload):
+    title: str | None = Field(None, min_length=3, max_length=50)
+    area: int | None = Field(None, ge=0, lt=len(AREAS))
+    plug: Literal["Type 2", "CCS2"] | None = None
+    kw: float | None = Field(None, gt=0, le=350)
+    price: int | None = Field(None, gt=0, le=5000)
+    opens: int | None = Field(None, ge=0, le=23)
+    closes: int | None = Field(None, ge=1, le=24)
+    buffer_minutes: Literal[0, 15, 30] | None = None
+    reset_schedule: bool = False
+
+
+class DaySchedule(Payload):
+    weekday: int = Field(ge=0, le=6)
+    opens: int = Field(ge=0, le=23)
+    closes: int = Field(ge=1, le=24)
+    closed: bool = False
+
+
+class ScheduleUpdate(Payload):
+    days: list[DaySchedule] = Field(min_length=7, max_length=7)
+    blackouts: list[str] = Field(max_length=60)
+
+
+class Reservation(Payload):
+    station: int
+    day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    start: int = Field(ge=0, le=23)
+    hours: int = Field(ge=1, le=4)
+
+
+def _require_user(repo: MarketRepo, db: sqlite3.Connection, request: Request, required: bool = True):
+    raw_token = request.cookies.get(COOKIE_NAME)
+    uid = repo.get_session_user_id(db, hash_token(raw_token) if raw_token else None)
+    if uid is None and required:
+        raise HTTPException(401, "Sign in to continue.")
+    return uid
+
+
+def _parse_iso_day(day: str) -> date:
+    try:
+        return date.fromisoformat(day)
+    except ValueError:
+        raise HTTPException(422, "Invalid date.") from None
+
+
+def _validate_live_bookings_against_listing(
+    live_bookings: list[sqlite3.Row],
+    *,
+    specs_changed: bool,
+    schedule_by_wd: dict[int, tuple[int, int, bool]],
+    blackouts: set[str],
+    buffer_minutes: int,
+) -> int:
+    """Count live bookings invalidated by a station or schedule update."""
+    if specs_changed and live_bookings:
+        return len(live_bookings)
+
+    invalid_ids: set[int] = set()
+    for row in live_bookings:
+        chosen = date.fromisoformat(row["day"])
+        opens, closes, closed = schedule_by_wd[chosen.weekday()]
+        if closed or row["day"] in blackouts or not (opens <= row["start"] < row["end"] <= closes):
+            invalid_ids.add(row["id"])
+
+    confirmed = [row for row in live_bookings if row["status"] in ("Confirmed", "Active")]
+    for idx, a in enumerate(confirmed):
+        for b in confirmed[idx + 1 :]:
+            if overlaps(
+                a["start"],
+                a["end"],
+                b["start"],
+                b["end"],
+                buffer_minutes=buffer_minutes,
+                a_day=a["day"],
+                b_day=b["day"],
+            ):
+                invalid_ids.add(a["id"])
+                invalid_ids.add(b["id"])
+
+    return len(invalid_ids)
+
+
+def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
+    """Create the marketplace APIRouter wired to the given repository and clock."""
+    router = APIRouter()
+
+    @router.post("/api/account/{action}")
+    def account(action: Literal["register", "login"], data: Account, response: Response):
+        with repo.connect(write=True) as db:
+            row = db.execute("SELECT * FROM users WHERE name=?", (data.name,)).fetchone()
+            if action == "register":
+                if data.name.lower() == DEMO_HOST_NAME or row:
+                    raise HTTPException(409, "Username taken. Sign in or pick another name.")
+                salt, digest = hash_password(data.password)
+                uid = db.execute(
+                    "INSERT INTO users(name, salt, digest, is_system) VALUES(?, ?, ?, 0)",
+                    (data.name, salt, digest),
+                ).lastrowid
+            else:
+                if (
+                    not row
+                    or row["is_system"]
+                    or not verify_password(data.password, row["salt"], row["digest"])
+                ):
+                    raise HTTPException(401, "Incorrect username or password.")
+                uid = row["id"]
+
+            raw_token = new_session_token()
+            now_epoch = clock().timestamp()
+            db.execute("DELETE FROM sessions WHERE expires<=?", (now_epoch,))
+            db.execute(
+                "INSERT INTO sessions(token, uid, expires) VALUES(?, ?, ?)",
+                (hash_token(raw_token), uid, now_epoch + SESSION_TTL_SECONDS),
+            )
+            response.set_cookie(
+                COOKIE_NAME,
+                raw_token,
+                httponly=True,
+                samesite="strict",
+                secure=cookie_secure(),
+                max_age=SESSION_TTL_SECONDS,
+            )
+        return {"id": uid}
+
+    @router.post("/api/logout")
+    def logout(request: Request, response: Response):
+        raw_token = request.cookies.get(COOKIE_NAME)
+        if raw_token:
+            with repo.connect(write=True) as db:
+                db.execute("DELETE FROM sessions WHERE token=?", (hash_token(raw_token),))
+        response.delete_cookie(COOKIE_NAME)
+        return {}
+
+    @router.get("/api/market")
+    def market(request: Request, response: Response):
+        response.headers["Cache-Control"] = "no-store"
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request, required=False)
+            user = (
+                db.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone()
+                if uid is not None
+                else None
+            )
+            station_rows = db.execute(
+                """SELECT id, title, area, plug, kw, price, kind, opens, closes,
+                          enabled, instant, buffer_minutes, coalesce(owner=?, 0) AS mine
+                   FROM stations
+                   WHERE archived=0 AND (enabled=1 OR owner=?)""",
+                (uid, uid),
+            ).fetchall()
+
+            station_ids = [s["id"] for s in station_rows]
+            schedules_by_station: dict[int, list[dict]] = {sid: [] for sid in station_ids}
+            blackouts_by_station: dict[int, list[str]] = {sid: [] for sid in station_ids}
+            if station_ids:
+                placeholders = ",".join("?" for _ in station_ids)
+                for row in db.execute(
+                    f"""SELECT station_id, weekday, opens, closes, closed, overridden
+                        FROM station_schedules
+                        WHERE station_id IN ({placeholders})
+                        ORDER BY weekday""",
+                    station_ids,
+                ).fetchall():
+                    schedules_by_station[row["station_id"]].append(
+                        {
+                            "weekday": row["weekday"],
+                            "opens": row["opens"],
+                            "closes": row["closes"],
+                            "closed": bool(row["closed"]),
+                            "overridden": bool(row["overridden"]),
+                        }
+                    )
+                for row in db.execute(
+                    f"""SELECT station_id, day
+                        FROM station_blackouts
+                        WHERE station_id IN ({placeholders})
+                        ORDER BY day""",
+                    station_ids,
+                ).fetchall():
+                    blackouts_by_station[row["station_id"]].append(row["day"])
+
+            stations = []
+            for row in station_rows:
+                item = dict(row)
+                item["schedule"] = schedules_by_station[row["id"]]
+                item["blackouts"] = blackouts_by_station[row["id"]]
+                stations.append(item)
+
+            bookings = []
+            notifications = []
+            if uid is not None:
+                bookings = list(
+                    map(
+                        dict,
+                        db.execute(
+                            """SELECT b.id, b.driver, b.station, b.day, b.start, b.end, b.amount, b.status,
+                                      COALESCE(b.snap_title, s.title) AS title,
+                                      COALESCE(b.snap_area, s.area) AS area,
+                                      b.snap_plug AS plug,
+                                      b.snap_kw AS kw,
+                                      b.snap_price AS price,
+                                      (s.owner=?) AS hosting
+                               FROM bookings b
+                               JOIN stations s ON b.station = s.id
+                               WHERE b.driver=? OR s.owner=?
+                               ORDER BY b.id DESC""",
+                            (uid, uid, uid),
+                        ).fetchall(),
+                    )
+                )
+                notifications = list(
+                    map(
+                        dict,
+                        db.execute(
+                            """SELECT id, booking_id, message, created_at, read_at
+                               FROM notifications
+                               WHERE user_id=?
+                               ORDER BY id DESC
+                               LIMIT 40""",
+                            (uid,),
+                        ).fetchall(),
+                    )
+                )
+
+            yesterday_iso = (now.date() - timedelta(days=1)).isoformat()
+            busy = list(
+                map(
+                    dict,
+                    db.execute(
+                        """SELECT b.station, b.day, b.start, b.end, s.buffer_minutes
+                           FROM bookings b
+                           JOIN stations s ON b.station = s.id
+                           WHERE b.status='Confirmed' AND b.day>=? AND s.archived=0""",
+                        (yesterday_iso,),
+                    ).fetchall(),
+                )
+            )
+            return {
+                "user": user["name"] if user else None,
+                "areas": AREAS,
+                "now": now.isoformat(),
+                "stations": stations,
+                "bookings": bookings,
+                "busy": busy,
+                "notifications": notifications,
+            }
+
+    @router.post("/api/stations", status_code=201)
+    def publish(data: StationCreate, request: Request):
+        if data.closes <= data.opens:
+            raise HTTPException(422, "Closing time must follow opening time.")
+        with repo.connect(write=True) as db:
+            uid = _require_user(repo, db, request)
+            key = db.execute(
+                """INSERT INTO stations
+                   (owner, title, area, plug, kw, price, opens, closes, kind, instant, buffer_minutes)
+                   VALUES(?, ?, ?, ?, ?, ?, ?, ?, 'Home', 0, ?)""",
+                (
+                    uid,
+                    data.title,
+                    data.area,
+                    data.plug,
+                    data.kw,
+                    data.price,
+                    data.opens,
+                    data.closes,
+                    data.buffer_minutes,
+                ),
+            ).lastrowid
+            for wd in range(7):
+                db.execute(
+                    """INSERT INTO station_schedules
+                       (station_id, weekday, opens, closes, closed, overridden)
+                       VALUES(?, ?, ?, ?, 0, 0)""",
+                    (key, wd, data.opens, data.closes),
+                )
+            return {"id": key}
+
+    @router.patch("/api/stations/{key}")
+    def edit_station(key: int, data: StationUpdate, request: Request):
+        raw_updates = data.model_dump(exclude_none=True)
+        reset_schedule = bool(raw_updates.pop("reset_schedule", False))
+
+        with repo.connect_with_expiry(clock) as (db, _now):
+            uid = _require_user(repo, db, request)
+            station = db.execute(
+                "SELECT * FROM stations WHERE id=? AND owner=? AND archived=0",
+                (key, uid),
+            ).fetchone()
+            if not station:
+                raise HTTPException(404, "Listing unavailable.")
+
+            new_opens = raw_updates.get("opens", station["opens"])
+            new_closes = raw_updates.get("closes", station["closes"])
+            if new_closes <= new_opens:
+                raise HTTPException(422, "Closing time must follow opening time.")
+
+            new_buffer = raw_updates.get("buffer_minutes", station["buffer_minutes"])
+            specs_changed = any(
+                col in raw_updates and raw_updates[col] != station[col]
+                for col in ("area", "plug", "kw")
+            )
+
+            sched_rows = db.execute(
+                "SELECT weekday, opens, closes, closed, overridden FROM station_schedules WHERE station_id=?",
+                (key,),
+            ).fetchall()
+            hours_changed = new_opens != station["opens"] or new_closes != station["closes"]
+            resulting_sched: dict[int, tuple[int, int, bool]] = {}
+            for row in sched_rows:
+                wd = row["weekday"]
+                if reset_schedule or (hours_changed and not row["overridden"]):
+                    resulting_sched[wd] = (new_opens, new_closes, False)
+                else:
+                    resulting_sched[wd] = (row["opens"], row["closes"], bool(row["closed"]))
+
+            blackouts = {
+                r["day"]
+                for r in db.execute(
+                    "SELECT day FROM station_blackouts WHERE station_id=?", (key,)
+                ).fetchall()
+            }
+            live = db.execute(
+                """SELECT id, day, start, end, status FROM bookings
+                   WHERE station=? AND status IN ('Requested', 'Confirmed', 'Active')""",
+                (key,),
+            ).fetchall()
+            affected = _validate_live_bookings_against_listing(
+                live,
+                specs_changed=specs_changed,
+                schedule_by_wd=resulting_sched,
+                blackouts=blackouts,
+                buffer_minutes=new_buffer,
+            )
+            if affected:
+                raise HTTPException(
+                    409,
+                    f"Cannot update listing: {affected} live booking(s) would be affected.",
+                )
+
+            if raw_updates:
+                assignments = ", ".join(f"{col}=?" for col in raw_updates)
+                db.execute(
+                    f"UPDATE stations SET {assignments} WHERE id=?",
+                    (*raw_updates.values(), key),
+                )
+
+            if reset_schedule:
+                db.execute(
+                    """UPDATE station_schedules
+                       SET opens=?, closes=?, closed=0, overridden=0
+                       WHERE station_id=?""",
+                    (new_opens, new_closes, key),
+                )
+            elif hours_changed:
+                db.execute(
+                    """UPDATE station_schedules
+                       SET opens=?, closes=?
+                       WHERE station_id=? AND overridden=0 AND closed=0""",
+                    (new_opens, new_closes, key),
+                )
+        return {}
+
+    @router.put("/api/stations/{key}/schedule")
+    def update_schedule(key: int, data: ScheduleUpdate, request: Request):
+        seen_days: set[int] = set()
+        for entry in data.days:
+            if entry.weekday in seen_days:
+                raise HTTPException(422, "Duplicate weekday in schedule.")
+            seen_days.add(entry.weekday)
+            if not entry.closed and entry.closes <= entry.opens:
+                raise HTTPException(422, "Closing time must follow opening time.")
+        if seen_days != set(range(7)):
+            raise HTTPException(422, "Schedule must include all 7 weekdays (0–6).")
+        parsed_blackouts = sorted({_parse_iso_day(day).isoformat() for day in data.blackouts})
+
+        with repo.connect_with_expiry(clock) as (db, _now):
+            uid = _require_user(repo, db, request)
+            station = db.execute(
+                "SELECT * FROM stations WHERE id=? AND owner=? AND archived=0",
+                (key, uid),
+            ).fetchone()
+            if not station:
+                raise HTTPException(404, "Listing unavailable.")
+
+            schedule_by_wd = {
+                e.weekday: (e.opens, e.closes, e.closed) for e in data.days
+            }
+            live = db.execute(
+                """SELECT id, day, start, end, status FROM bookings
+                   WHERE station=? AND status IN ('Requested', 'Confirmed', 'Active')""",
+                (key,),
+            ).fetchall()
+            affected = _validate_live_bookings_against_listing(
+                live,
+                specs_changed=False,
+                schedule_by_wd=schedule_by_wd,
+                blackouts=set(parsed_blackouts),
+                buffer_minutes=station["buffer_minutes"],
+            )
+            if affected:
+                raise HTTPException(
+                    409,
+                    f"Cannot update schedule: {affected} live booking(s) fall outside new availability.",
+                )
+
+            for entry in data.days:
+                is_override = int(
+                    entry.closed
+                    or entry.opens != station["opens"]
+                    or entry.closes != station["closes"]
+                )
+                db.execute(
+                    """INSERT INTO station_schedules
+                       (station_id, weekday, opens, closes, closed, overridden)
+                       VALUES(?, ?, ?, ?, ?, ?)
+                       ON CONFLICT(station_id, weekday) DO UPDATE SET
+                         opens=excluded.opens,
+                         closes=excluded.closes,
+                         closed=excluded.closed,
+                         overridden=excluded.overridden""",
+                    (key, entry.weekday, entry.opens, entry.closes, int(entry.closed), is_override),
+                )
+            db.execute("DELETE FROM station_blackouts WHERE station_id=?", (key,))
+            for day in parsed_blackouts:
+                db.execute(
+                    "INSERT INTO station_blackouts(station_id, day) VALUES(?, ?)",
+                    (key, day),
+                )
+        return {}
+
+    @router.delete("/api/stations/{key}")
+    def archive_station(key: int, request: Request):
+        with repo.connect_with_expiry(clock) as (db, _now):
+            uid = _require_user(repo, db, request)
+            station = db.execute(
+                "SELECT * FROM stations WHERE id=? AND owner=? AND archived=0",
+                (key, uid),
+            ).fetchone()
+            if not station:
+                raise HTTPException(404, "Listing unavailable.")
+            live = db.execute(
+                """SELECT 1 FROM bookings
+                   WHERE station=? AND status IN ('Requested', 'Confirmed', 'Active')
+                   LIMIT 1""",
+                (key,),
+            ).fetchone()
+            if live:
+                raise HTTPException(
+                    409,
+                    "Resolve or cancel active and pending bookings before archiving this listing.",
+                )
+            db.execute(
+                "UPDATE stations SET archived=1, enabled=0 WHERE id=?",
+                (key,),
+            )
+        return {}
+
+    @router.post("/api/stations/{key}/{action}")
+    def toggle(key: int, action: Literal["pause", "resume"], request: Request):
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request)
+            updated = db.execute(
+                "UPDATE stations SET enabled=? WHERE id=? AND owner=? AND archived=0",
+                (int(action == "resume"), key, uid),
+            ).rowcount
+            if not updated:
+                raise HTTPException(404, "Listing unavailable.")
+            # G3: Pausing keeps Confirmed bookings and auto-declines pending Requested bookings.
+            if action == "pause":
+                pending = db.execute(
+                    """SELECT b.id, b.driver, b.day, b.start, b.end,
+                              COALESCE(b.snap_title, s.title) AS title
+                       FROM bookings b
+                       JOIN stations s ON b.station = s.id
+                       WHERE b.station=? AND b.status='Requested'""",
+                    (key,),
+                ).fetchall()
+                if pending:
+                    db.execute(
+                        "UPDATE bookings SET status='Declined' WHERE station=? AND status='Requested'",
+                        (key,),
+                    )
+                    now_iso = now.isoformat()
+                    for req in pending:
+                        repo.add_notification(
+                            db,
+                            req["driver"],
+                            f"Booking #{req['id']} at {req['title']} ({req['day']} {req['start']:02d}:00–{req['end']:02d}:00 IST) was declined because the host paused the listing.",
+                            now_iso,
+                            booking_id=req["id"],
+                        )
+        return {}
+
+    @router.post("/api/bookings", status_code=201)
+    def reserve(data: Reservation, request: Request):
+        chosen = _parse_iso_day(data.day)
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request)
+            station = db.execute(
+                "SELECT * FROM stations WHERE id=? AND archived=0",
+                (data.station,),
+            ).fetchone()
+            if not station or station["kind"] != "Home" or station["owner"] == uid:
+                raise HTTPException(403, "This listing cannot be booked.")
+
+            opens, closes, closed_for_day, is_blackout = repo.get_station_day_window(
+                db, station, chosen
+            )
+            _, end = valid_window(
+                now,
+                data.day,
+                data.start,
+                data.hours,
+                opens,
+                closes,
+                enabled=bool(station["enabled"]),
+                closed_for_day=closed_for_day,
+                is_blackout=is_blackout,
+            )
+
+            if repo.find_confirmed_conflict(
+                db, station["id"], data.day, data.start, end, station["buffer_minutes"]
+            ):
+                raise HTTPException(409, "That slot is already booked. Choose another time.")
+
+            status = "Confirmed" if station["instant"] else "Requested"
+            amount = quote(station["price"], data.hours)
+            try:
+                key = db.execute(
+                    """INSERT INTO bookings
+                       (driver, station, day, start, end, amount, status,
+                        snap_title, snap_area, snap_plug, snap_kw, snap_price)
+                       VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                    (
+                        uid,
+                        data.station,
+                        data.day,
+                        data.start,
+                        end,
+                        amount,
+                        status,
+                        station["title"],
+                        station["area"],
+                        station["plug"],
+                        station["kw"],
+                        station["price"],
+                    ),
+                ).lastrowid
+            except sqlite3.IntegrityError:
+                raise HTTPException(409, "Booking already requested.") from None
+
+            if status == "Requested" and station["owner"] is not None:
+                repo.add_notification(
+                    db,
+                    station["owner"],
+                    f"New booking request #{key} for {station['title']} on {data.day} ({data.start:02d}:00–{end:02d}:00 IST, est. ₹{amount}).",
+                    now.isoformat(),
+                    booking_id=key,
+                )
+            elif status == "Confirmed":
+                repo.add_notification(
+                    db,
+                    uid,
+                    f"Booking #{key} confirmed at {station['title']} on {data.day} ({data.start:02d}:00–{end:02d}:00 IST, est. ₹{amount}).",
+                    now.isoformat(),
+                    booking_id=key,
+                )
+            return {"id": key, "status": status}
+
+    @router.post("/api/bookings/{key}/{action}")
+    def change(key: int, action: Literal["accept", "decline", "cancel"], request: Request):
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request)
+            booking = db.execute("SELECT * FROM bookings WHERE id=?", (key,)).fetchone()
+            if not booking:
+                raise HTTPException(404, "Unknown booking.")
+            station = db.execute("SELECT * FROM stations WHERE id=?", (booking["station"],)).fetchone()
+            if uid != station["owner"] and not (action == "cancel" and uid == booking["driver"]):
+                raise HTTPException(403, "Access denied.")
+
+            target_status = next_status(booking["status"], action)
+            title = booking["snap_title"] or station["title"]
+
+            if action == "accept":
+                if station["archived"]:
+                    raise HTTPException(409, "Listing unavailable.")
+                chosen = _parse_iso_day(booking["day"])
+                opens, closes, closed_for_day, is_blackout = repo.get_station_day_window(
+                    db, station, chosen
+                )
+                valid_window(
+                    now,
+                    booking["day"],
+                    booking["start"],
+                    booking["end"] - booking["start"],
+                    opens,
+                    closes,
+                    enabled=bool(station["enabled"]),
+                    closed_for_day=closed_for_day,
+                    is_blackout=is_blackout,
+                )
+                if repo.find_confirmed_conflict(
+                    db,
+                    station["id"],
+                    booking["day"],
+                    booking["start"],
+                    booking["end"],
+                    station["buffer_minutes"],
+                    exclude_booking_id=key,
+                ):
+                    raise HTTPException(409, "That slot is already booked. Choose another time.")
+
+                competing = repo.list_neighbor_requests(db, station["id"], booking["day"], key)
+                for req in competing:
+                    if overlaps(
+                        req["start"],
+                        req["end"],
+                        booking["start"],
+                        booking["end"],
+                        buffer_minutes=station["buffer_minutes"],
+                        a_day=req["day"],
+                        b_day=booking["day"],
+                    ):
+                        db.execute("UPDATE bookings SET status='Declined' WHERE id=?", (req["id"],))
+                        repo.add_notification(
+                            db,
+                            req["driver"],
+                            f"Booking #{req['id']} at {title} ({req['day']} {req['start']:02d}:00–{req['end']:02d}:00 IST) was declined because another booking was confirmed.",
+                            now.isoformat(),
+                            booking_id=req["id"],
+                        )
+
+            db.execute("UPDATE bookings SET status=? WHERE id=?", (target_status, key))
+
+            if action == "accept":
+                repo.add_notification(
+                    db,
+                    booking["driver"],
+                    f"Booking #{key} at {title} ({booking['day']} {booking['start']:02d}:00–{booking['end']:02d}:00 IST) was accepted.",
+                    now.isoformat(),
+                    booking_id=key,
+                )
+            elif action == "decline":
+                repo.add_notification(
+                    db,
+                    booking["driver"],
+                    f"Booking #{key} at {title} ({booking['day']} {booking['start']:02d}:00–{booking['end']:02d}:00 IST) was declined.",
+                    now.isoformat(),
+                    booking_id=key,
+                )
+            elif action == "cancel":
+                recipient = station["owner"] if uid == booking["driver"] else booking["driver"]
+                if recipient is not None:
+                    actor = "driver" if uid == booking["driver"] else "host"
+                    repo.add_notification(
+                        db,
+                        recipient,
+                        f"Booking #{key} at {title} ({booking['day']} {booking['start']:02d}:00–{booking['end']:02d}:00 IST) was cancelled by the {actor}.",
+                        now.isoformat(),
+                        booking_id=key,
+                    )
+
+            return {"status": target_status}
+
+    @router.get("/api/notifications")
+    def list_notifications(request: Request):
+        with repo.connect() as db:
+            uid = _require_user(repo, db, request)
+            rows = db.execute(
+                """SELECT id, booking_id, message, created_at, read_at
+                   FROM notifications
+                   WHERE user_id=?
+                   ORDER BY id DESC
+                   LIMIT 40""",
+                (uid,),
+            ).fetchall()
+            return {"notifications": list(map(dict, rows))}
+
+    @router.post("/api/notifications/read-all")
+    def read_all_notifications(request: Request):
+        now_iso = clock().isoformat()
+        with repo.connect(write=True) as db:
+            uid = _require_user(repo, db, request)
+            db.execute(
+                "UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",
+                (now_iso, uid),
+            )
+        return {}
+
+    @router.post("/api/notifications/{note_id}/read")
+    def read_notification(note_id: int, request: Request):
+        now_iso = clock().isoformat()
+        with repo.connect(write=True) as db:
+            uid = _require_user(repo, db, request)
+            updated = db.execute(
+                """UPDATE notifications
+                   SET read_at=COALESCE(read_at, ?)
+                   WHERE id=? AND user_id=?""",
+                (now_iso, note_id, uid),
+            ).rowcount
+            if not updated:
+                raise HTTPException(404, "Notification not found.")
+        return {}
+
+    return router

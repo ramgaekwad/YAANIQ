@@ -1,0 +1,465 @@
+"""Integration tests for Phase 0/Phase 1 marketplace behaviors, regressions R1-R3, and smoke checks."""
+from datetime import datetime, timedelta
+import sqlite3
+
+from fastapi.testclient import TestClient
+import pytest
+
+from backend.app.core.config import IST
+from backend.app.core.security import hash_password
+from backend.market import create_market
+
+
+@pytest.fixture
+def env(tmp_path):
+    current = [datetime(2026, 12, 17, 10, 0, tzinfo=IST)]
+    db_path = tmp_path / "market_test.db"
+
+    def clock():
+        return current[0]
+
+    with TestClient(create_market(db_path, clock=clock)) as client:
+        yield client, db_path, current
+
+
+def register(client: TestClient, name: str, password: str = "example-only") -> dict[str, str]:
+    res = client.post("/api/account/register", json={"name": name, "password": password})
+    assert res.status_code == 200
+    token = client.cookies["vg"]
+    client.cookies.clear()
+    return {"Cookie": "vg=" + token}
+
+
+def full_week(opens: int = 0, closes: int = 24, overrides: dict[int, tuple[int, int, bool]] | None = None):
+    overrides = overrides or {}
+    days = []
+    for wd in range(7):
+        o, c, cl = overrides.get(wd, (opens, closes, False))
+        days.append({"weekday": wd, "opens": o, "closes": c, "closed": cl})
+    return days
+
+
+def test_browser_assets_and_initial_market_smoke(env):
+    client, _, _ = env
+    assert client.get("/").status_code == 200
+    js = client.get("/market.js")
+    assert js.status_code == 200 and "const paths" in js.text
+    css = client.get("/style.css")
+    assert css.status_code == 200 and ".spot" in css.text
+    market = client.get("/api/market")
+    assert market.status_code == 200
+    assert len(market.json()["stations"]) == 8
+
+
+def test_session_tokens_stored_hashed_and_demo_host_security(env):
+    client, db_path, _ = env
+    auth = register(client, "alice")
+    raw_token = auth["Cookie"].split("=", 1)[1]
+
+    # Reserved system account demo_host cannot be registered or logged into.
+    assert (
+        client.post("/api/account/register", json={"name": "demo_host", "password": "example-only"}).status_code
+        == 409
+    )
+    assert (
+        client.post("/api/account/login", json={"name": "demo_host", "password": "example-only"}).status_code
+        == 401
+    )
+
+    conn = sqlite3.connect(db_path)
+    conn.row_factory = sqlite3.Row
+    tokens = [r["token"] for r in conn.execute("SELECT token FROM sessions").fetchall()]
+    assert raw_token not in tokens
+    assert len(tokens) == 1 and len(tokens[0]) == 64
+
+    demo_host = conn.execute("SELECT id, is_system FROM users WHERE name='demo_host'").fetchone()
+    assert demo_host is not None and demo_host["is_system"] == 1
+    homes = conn.execute("SELECT owner, instant FROM stations WHERE kind='Home'").fetchall()
+    assert len(homes) == 5
+    assert all(h["owner"] == demo_host["id"] and h["instant"] == 1 for h in homes)
+    conn.close()
+
+
+def test_legacy_db_upgrade_does_not_transfer_seeded_homes_to_existing_demo_host(tmp_path):
+    db_path = tmp_path / "legacy.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE users(id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE, salt BLOB, digest BLOB);
+        CREATE TABLE sessions(token TEXT PRIMARY KEY, uid INTEGER REFERENCES users, expires INTEGER);
+        CREATE TABLE stations(id INTEGER PRIMARY KEY, owner INTEGER REFERENCES users, title TEXT, area INTEGER,
+         plug TEXT, kw REAL, price INTEGER, kind TEXT, opens INTEGER, closes INTEGER, enabled INTEGER DEFAULT 1);
+        CREATE TABLE bookings(id INTEGER PRIMARY KEY, driver INTEGER REFERENCES users, station INTEGER REFERENCES stations,
+         day TEXT, start INTEGER, end INTEGER, amount INTEGER, status TEXT);
+        """
+    )
+    salt, digest = hash_password("legacy-user-pass")
+    conn.execute("INSERT INTO users(id, name, salt, digest) VALUES(1, 'demo_host', ?, ?)", (salt, digest))
+    conn.execute(
+        "INSERT INTO stations(id, owner, title, area, plug, kw, price, kind, opens, closes) VALUES(1, NULL, 'Gulmohar Residency', 0, 'Type 2', 7.4, 65, 'Home', 7, 23)"
+    )
+    conn.commit()
+    conn.close()
+
+    with TestClient(create_market(db_path)) as client:
+        # Legacy non-system demo_host user can still log in, but does NOT get ownership of seeded home 1.
+        login = client.post("/api/account/login", json={"name": "demo_host", "password": "legacy-user-pass"})
+        assert login.status_code == 200
+        stations = {s["id"]: s for s in client.get("/api/market").json()["stations"]}
+        assert stations[1]["mine"] == 0
+        assert stations[1]["instant"] == 1
+
+
+@pytest.mark.parametrize("buffer_minutes", [15, 30])
+def test_r1_cross_midnight_buffer_conflicts_forward_reverse_and_pending(env, buffer_minutes):
+    client, _, _ = env
+    host = register(client, "host_r1")
+    d1 = register(client, "driver_r1a")
+    d2 = register(client, "driver_r1b")
+
+    sid = client.post(
+        "/api/stations",
+        json={
+            "title": "All Night Spot",
+            "area": 0,
+            "plug": "Type 2",
+            "kw": 7.4,
+            "price": 60,
+            "opens": 0,
+            "closes": 24,
+            "buffer_minutes": buffer_minutes,
+        },
+        headers=host,
+    ).json()["id"]
+
+    # Both drivers request adjacent slots across midnight before either is accepted.
+    r_dec18 = client.post(
+        "/api/bookings",
+        json={"station": sid, "day": "2026-12-18", "start": 23, "hours": 1},
+        headers=d1,
+    )
+    r_dec19 = client.post(
+        "/api/bookings",
+        json={"station": sid, "day": "2026-12-19", "start": 0, "hours": 1},
+        headers=d2,
+    )
+    assert r_dec18.status_code == 201 and r_dec19.status_code == 201
+
+    # Confirming Dec 18 23-24 auto-declines Dec 19 00-01 and blocks new Dec 19 00-01 requests.
+    assert client.post(f"/api/bookings/{r_dec18.json()['id']}/accept", headers=host).status_code == 200
+    assert client.post(f"/api/bookings/{r_dec19.json()['id']}/accept", headers=host).status_code == 409
+    assert (
+        client.post(
+            "/api/bookings",
+            json={"station": sid, "day": "2026-12-19", "start": 0, "hours": 1},
+            headers=d2,
+        ).status_code
+        == 409
+    )
+    # 01:00 on Dec 19 satisfies the 15m/30m buffer after 00:00.
+    assert (
+        client.post(
+            "/api/bookings",
+            json={"station": sid, "day": "2026-12-19", "start": 1, "hours": 1},
+            headers=d2,
+        ).status_code
+        == 201
+    )
+
+    # Reversed order on a fresh 00-24 home: confirm Dec 19 00-01 first, then Dec 18 23-24 must fail.
+    sid2 = client.post(
+        "/api/stations",
+        json={
+            "title": "All Night Reverse",
+            "area": 1,
+            "plug": "Type 2",
+            "kw": 7.4,
+            "price": 60,
+            "opens": 0,
+            "closes": 24,
+            "buffer_minutes": buffer_minutes,
+        },
+        headers=host,
+    ).json()["id"]
+    rev = client.post(
+        "/api/bookings",
+        json={"station": sid2, "day": "2026-12-19", "start": 0, "hours": 1},
+        headers=d1,
+    )
+    assert rev.status_code == 201
+    assert client.post(f"/api/bookings/{rev.json()['id']}/accept", headers=host).status_code == 200
+    assert (
+        client.post(
+            "/api/bookings",
+            json={"station": sid2, "day": "2026-12-18", "start": 23, "hours": 1},
+            headers=d2,
+        ).status_code
+        == 409
+    )
+
+
+def test_r1_zero_buffer_allows_cross_midnight_adjacency(env):
+    client, _, _ = env
+    host = register(client, "host_z")
+    d1 = register(client, "driver_z1")
+    sid = client.post(
+        "/api/stations",
+        json={
+            "title": "Zero Buffer Spot",
+            "area": 0,
+            "plug": "Type 2",
+            "kw": 7.4,
+            "price": 60,
+            "opens": 0,
+            "closes": 24,
+            "buffer_minutes": 0,
+        },
+        headers=host,
+    ).json()["id"]
+    b1 = client.post("/api/bookings", json={"station": sid, "day": "2026-12-18", "start": 23, "hours": 1}, headers=d1)
+    assert b1.status_code == 201
+    assert client.post(f"/api/bookings/{b1.json()['id']}/accept", headers=host).status_code == 200
+    b2 = client.post("/api/bookings", json={"station": sid, "day": "2026-12-19", "start": 0, "hours": 1}, headers=d1)
+    assert b2.status_code == 201
+
+
+def test_r2_incompatible_edits_and_blackouts_blocked_while_price_change_succeeds(env):
+    client, _, _ = env
+    host = register(client, "host_r2")
+    driver = register(client, "driver_r2")
+
+    sid = client.post(
+        "/api/stations",
+        json={
+            "title": "Spec Guard Bay",
+            "area": 2,
+            "plug": "Type 2",
+            "kw": 7.4,
+            "price": 60,
+            "opens": 7,
+            "closes": 22,
+        },
+        headers=host,
+    ).json()["id"]
+
+    req = client.post(
+        "/api/bookings",
+        json={"station": sid, "day": "2026-12-18", "start": 10, "hours": 2},
+        headers=driver,
+    )
+    assert req.status_code == 201
+    bid = req.json()["id"]
+    assert client.post(f"/api/bookings/{bid}/accept", headers=host).status_code == 200
+
+    # Changing plug, kW, area, or adding a blackout on Dec 18 fails with 409 and preserves listing.
+    bad_plug = client.patch(f"/api/stations/{sid}", json={"plug": "CCS2"}, headers=host)
+    assert bad_plug.status_code == 409 and "1 live booking" in bad_plug.json()["detail"]
+
+    assert client.patch(f"/api/stations/{sid}", json={"kw": 22}, headers=host).status_code == 409
+    assert client.patch(f"/api/stations/{sid}", json={"area": 4}, headers=host).status_code == 409
+
+    bad_blackout = client.put(
+        f"/api/stations/{sid}/schedule",
+        json={"days": full_week(7, 22), "blackouts": ["2026-12-18"]},
+        headers=host,
+    )
+    assert bad_blackout.status_code == 409
+
+    # Harmless price edit succeeds and keeps existing booking quote frozen at ₹120 and plug Type 2.
+    assert client.patch(f"/api/stations/{sid}", json={"price": 90}, headers=host).status_code == 200
+    market = client.get("/api/market", headers=driver).json()
+    st = next(s for s in market["stations"] if s["id"] == sid)
+    assert st["plug"] == "Type 2" and st["price"] == 90
+    booking = next(b for b in market["bookings"] if b["id"] == bid)
+    assert booking["amount"] == 120 and booking["plug"] == "Type 2" and booking["price"] == 60
+
+
+def test_r3_patch_preserves_weekday_overrides_and_blackouts_until_explicit_reset(env):
+    client, _, _ = env
+    host = register(client, "host_r3")
+
+    sid = client.post(
+        "/api/stations",
+        json={
+            "title": "Override Bay",
+            "area": 0,
+            "plug": "Type 2",
+            "kw": 7.4,
+            "price": 60,
+            "opens": 0,
+            "closes": 24,
+        },
+        headers=host,
+    ).json()["id"]
+
+    # Incomplete PUT schedule rejected with 422.
+    assert (
+        client.put(
+            f"/api/stations/{sid}/schedule",
+            json={"days": [{"weekday": 4, "opens": 9, "closes": 17, "closed": False}], "blackouts": []},
+            headers=host,
+        ).status_code
+        == 422
+    )
+
+    # Set Friday (4) to 09-17, Saturday (5) closed, and a blackout date.
+    assert (
+        client.put(
+            f"/api/stations/{sid}/schedule",
+            json={
+                "days": full_week(0, 24, {4: (9, 17, False), 5: (0, 24, True)}),
+                "blackouts": ["2026-12-25"],
+            },
+            headers=host,
+        ).status_code
+        == 200
+    )
+
+    # 1) Price alone preserves Friday 09-17, Saturday closed, and blackouts.
+    assert client.patch(f"/api/stations/{sid}", json={"price": 75}, headers=host).status_code == 200
+    # 2) Resending unchanged defaults (opens=0, closes=24) preserves Friday 09-17.
+    assert (
+        client.patch(f"/api/stations/{sid}", json={"price": 80, "opens": 0, "closes": 24}, headers=host).status_code
+        == 200
+    )
+    # 3) Changing default hours (06-22) updates inherited days only; Friday & Saturday overrides stay intact.
+    assert client.patch(f"/api/stations/{sid}", json={"opens": 6, "closes": 22}, headers=host).status_code == 200
+
+    st = next(s for s in client.get("/api/market", headers=host).json()["stations"] if s["id"] == sid)
+    sched = {d["weekday"]: d for d in st["schedule"]}
+    assert (sched[0]["opens"], sched[0]["closes"], sched[0]["closed"]) == (6, 22, False)
+    assert (sched[4]["opens"], sched[4]["closes"], sched[4]["closed"]) == (9, 17, False)
+    assert sched[5]["closed"] is True
+    assert st["blackouts"] == ["2026-12-25"]
+
+    # 4) Explicit reset_schedule resets all weekdays to the listing defaults.
+    assert (
+        client.patch(
+            f"/api/stations/{sid}",
+            json={"opens": 6, "closes": 22, "reset_schedule": True},
+            headers=host,
+        ).status_code
+        == 200
+    )
+    st_after = next(s for s in client.get("/api/market", headers=host).json()["stations"] if s["id"] == sid)
+    assert all(
+        (d["opens"], d["closes"], d["closed"], d["overridden"]) == (6, 22, False, False)
+        for d in st_after["schedule"]
+    )
+
+
+def test_due_bookings_expire_automatically_so_archive_is_not_blocked_forever(env):
+    client, _, current = env
+    host = register(client, "host_exp")
+    driver = register(client, "driver_exp")
+
+    sid = client.post(
+        "/api/stations",
+        json={
+            "title": "Expiry Bay",
+            "area": 3,
+            "plug": "Type 2",
+            "kw": 7.4,
+            "price": 100,
+            "opens": 8,
+            "closes": 20,
+        },
+        headers=host,
+    ).json()["id"]
+
+    # Request Dec 18 10:00-12:00 and confirm it; request 14:00-15:00 and leave Requested.
+    b_conf = client.post("/api/bookings", json={"station": sid, "day": "2026-12-18", "start": 10, "hours": 2}, headers=driver).json()["id"]
+    assert client.post(f"/api/bookings/{b_conf}/accept", headers=host).status_code == 200
+    b_req = client.post("/api/bookings", json={"station": sid, "day": "2026-12-18", "start": 14, "hours": 1}, headers=driver).json()["id"]
+
+    # While still Dec 17 10:00, archive is blocked.
+    assert client.delete(f"/api/stations/{sid}", headers=host).status_code == 409
+
+    # Advance clock to Dec 18 12:00: b_conf ended (12:00), b_req still starts at 14:00 -> still blocks archive.
+    current[0] = datetime(2026, 12, 18, 12, 0, tzinfo=IST)
+    assert client.delete(f"/api/stations/{sid}", headers=host).status_code == 409
+
+    # Advance clock to Dec 18 14:00: both are now Expired -> archive succeeds.
+    current[0] = datetime(2026, 12, 18, 14, 0, tzinfo=IST)
+    assert client.delete(f"/api/stations/{sid}", headers=host).status_code == 200
+    bookings = {b["id"]: b for b in client.get("/api/market", headers=driver).json()["bookings"]}
+    assert bookings[b_conf]["status"] == "Expired"
+    assert bookings[b_req]["status"] == "Expired"
+
+
+def test_expiry_persists_in_db_immediately_even_when_late_approval_is_rejected(env):
+    client, db_path, current = env
+    host = register(client, "host_late")
+    driver = register(client, "driver_late")
+
+    sid = client.post(
+        "/api/stations",
+        json={
+            "title": "Late Accept Bay",
+            "area": 0,
+            "plug": "Type 2",
+            "kw": 7.4,
+            "price": 60,
+            "opens": 8,
+            "closes": 20,
+        },
+        headers=host,
+    ).json()["id"]
+
+    # At 10:00 IST on Dec 17, driver requests an 11:00-12:00 booking.
+    req = client.post(
+        "/api/bookings",
+        json={"station": sid, "day": "2026-12-17", "start": 11, "hours": 1},
+        headers=driver,
+    )
+    assert req.status_code == 201
+    bid = req.json()["id"]
+
+    # Clock reaches 11:00 IST -> host attempts approval -> rejected with 409.
+    current[0] = datetime(2026, 12, 17, 11, 0, tzinfo=IST)
+    assert client.post(f"/api/bookings/{bid}/accept", headers=host).status_code == 409
+
+    # Check SQLite immediately (before any /api/market refresh): status must already be Expired.
+    conn = sqlite3.connect(db_path)
+    status = conn.execute("SELECT status FROM bookings WHERE id=?", (bid,)).fetchone()[0]
+    notes = conn.execute("SELECT message FROM notifications WHERE booking_id=?", (bid,)).fetchall()
+    conn.close()
+    assert status == "Expired"
+    assert any("expired" in row[0].lower() for row in notes)
+
+
+def test_validation_boundaries_and_notifications(env):
+    client, _, _ = env
+    host = register(client, "host_v")
+    driver = register(client, "driver_v")
+
+    # Static validation (422): invalid kw, invalid price, invalid buffer, closes <= opens.
+    base = {"title": "Valid Spot", "area": 0, "plug": "Type 2", "kw": 7.4, "price": 60, "opens": 8, "closes": 20}
+    for bad in ({"kw": 0}, {"kw": 351}, {"price": 0}, {"price": 5001}, {"buffer_minutes": 10}, {"opens": 20, "closes": 20}):
+        assert client.post("/api/stations", json=base | bad, headers=host).status_code == 422
+
+    sid = client.post("/api/stations", json=base | {"buffer_minutes": 15}, headers=host).json()["id"]
+
+    # Day +8 returns 409; day +7 succeeds.
+    assert (
+        client.post(
+            "/api/bookings",
+            json={"station": sid, "day": (datetime(2026, 12, 17, tzinfo=IST) + timedelta(days=8)).date().isoformat(), "start": 10, "hours": 1},
+            headers=driver,
+        ).status_code
+        == 409
+    )
+    b_day7 = client.post(
+        "/api/bookings",
+        json={"station": sid, "day": "2026-12-24", "start": 10, "hours": 1},
+        headers=driver,
+    )
+    assert b_day7.status_code == 201
+
+    # Pause declines pending request and notifies driver; read / read-all work cleanly.
+    assert client.post(f"/api/stations/{sid}/pause", headers=host).status_code == 200
+    notes = client.get("/api/notifications", headers=driver).json()["notifications"]
+    assert any("paused" in n["message"] for n in notes)
+    assert client.post(f"/api/notifications/{notes[0]['id']}/read", headers=driver).status_code == 200
+    assert client.post("/api/notifications/read-all", headers=driver).status_code == 200
+    assert all(n["read_at"] is not None for n in client.get("/api/notifications", headers=driver).json()["notifications"])

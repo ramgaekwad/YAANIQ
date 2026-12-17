@@ -1,0 +1,31 @@
+"""Application factory wiring repository, clock, middleware, routes, and static files."""
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .api.routes import build_router
+from .core.clock import Clock, system_clock
+from .core.config import ALLOWED_HOSTS, ROOT
+from .repo.market_repo import MarketRepo
+
+
+def create_market_app(
+    db_path: Path | str = ROOT / "market.sqlite3",
+    clock: Clock = system_clock,
+) -> FastAPI:
+    """Build a configured FastAPI marketplace application."""
+    repo = MarketRepo(db_path)
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        repo.init_schema()
+        yield
+
+    api = FastAPI(title="VoltGuard Charging", lifespan=lifespan)
+    api.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
+    api.include_router(build_router(repo, clock))
+    api.mount("/", StaticFiles(directory=ROOT / "web", html=True))
+    return api

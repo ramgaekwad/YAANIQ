@@ -21,11 +21,22 @@ Use Python 3.13 and PowerShell from the repository root. Skip the first two comm
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/market-requirements.txt
-.\.venv\Scripts\python.exe -m pytest tests/test_market.py -q
+node --check web/market.js
+.\.venv\Scripts\python.exe -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider
 .\.venv\Scripts\python.exe -m uvicorn backend.market:app --host 127.0.0.1 --port 8010
 ```
 
-On macOS or Linux, create the environment with `python3.13` and use `.venv/bin/python` for subsequent commands. Open [Explore](http://127.0.0.1:8010/) or [API docs](http://127.0.0.1:8010/docs). Use fictional accounts and listings only. Stop the server with Ctrl+C.
+On macOS or Linux, create the environment with `python3.13 -m venv .venv`, install `backend/market-requirements.txt` (and optionally `backend/dev-requirements.txt` for linting), and use `.venv/bin/python` for subsequent commands:
+
+```bash
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r backend/market-requirements.txt
+node --check web/market.js
+.venv/bin/python -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider
+.venv/bin/python -m uvicorn backend.market:app --host 127.0.0.1 --port 8010
+```
+
+Open [Explore](http://127.0.0.1:8010/) or [API docs](http://127.0.0.1:8010/docs). Use fictional accounts and listings only. Stop the server with Ctrl+C.
 
 ## Try both sides of a booking
 
@@ -41,9 +52,10 @@ Seeded homes confirm immediately. Public listings are for discovery only. For ho
 | Path | Responsibility |
 | --- | --- |
 | [web/](web/) | Browser interface, filters, listing forms and illustrative map |
-| [backend/market.py](backend/market.py) | Account, listing and booking routes, SQLite schema and seed data |
-| [backend/market-requirements.txt](backend/market-requirements.txt) | Marketplace dependencies without ML packages |
-| [tests/test_market.py](tests/test_market.py) | Isolated marketplace tests |
+| [backend/market.py](backend/market.py) and [backend/app/](backend/app/) | Account, listing, schedule, notification, and booking routes, services, and SQLite repository |
+| [backend/market-requirements.txt](backend/market-requirements.txt) | Marketplace runtime dependencies without ML packages |
+| [backend/dev-requirements.txt](backend/dev-requirements.txt) | Development dependencies (Ruff linter/formatter) |
+| [tests/](tests/) | Unit, integration, and baseline marketplace tests |
 | [docs/](docs/) | Delivery plan and technical references |
 
 Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. The next milestone is **Phase 2 — booking expiry and simulated charging sessions**. Battery research is paused and has no role in booking or pricing.
