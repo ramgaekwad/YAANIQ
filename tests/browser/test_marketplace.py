@@ -1,0 +1,289 @@
+"""Phase 1 release journeys, using real forms, sessions, and HTTP requests."""
+
+from playwright.sync_api import expect
+import pytest
+
+
+def fits(page):
+    for element in page.locator(
+        "html, header, dialog[open], .dash, .actions, .sched-row"
+    ).all():
+        assert element.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), (
+            element.inner_text()
+        )
+
+
+class User:
+    def __init__(self, page, width, name):
+        self.page = page
+        self.keyboard = width in (360, 1280)
+        self.name = name
+        self.loads = []
+        page.on(
+            "response",
+            lambda r: self.loads.append(r.status)
+            if r.url.endswith("/api/market")
+            else None,
+        )
+        page.goto("/")
+        expect(page.locator(".spot")).to_have_count(8)
+        assert self.loads == [200]
+        fits(page)
+        self.sign_in(register=True)
+
+    def reach(self, selector):
+        target = self.page.locator(selector)
+        target.wait_for()
+        if self.keyboard:
+            for _ in range(60):
+                if target.evaluate("el => document.activeElement === el"):
+                    break
+                self.page.keyboard.press("Tab")
+            expect(target).to_be_focused()
+        return target
+
+    def activate(self, selector):
+        target = self.reach(selector)
+        if self.keyboard:
+            self.page.keyboard.press("Enter")
+        else:
+            target.click()
+
+    def fill(self, name, text):
+        target = self.reach(f'[name="{name}"]')
+        if self.keyboard:
+            self.page.keyboard.press("Control+a")
+            self.page.keyboard.type(text)
+        else:
+            target.fill(text)
+
+    def select(self, name, index):
+        target = self.reach(f'[name="{name}"]')
+        if self.keyboard:
+            self.page.keyboard.press("Home")
+            for _ in range(index):
+                self.page.keyboard.press("ArrowDown")
+        else:
+            target.select_option(index=index)
+        assert target.evaluate("s => s.selectedIndex") == index
+
+    def save(self, selector="dialog form .primary"):
+        with self.page.expect_response("**/api/market") as response:
+            self.activate(selector)
+        assert response.value.ok
+        expect(self.page.locator("dialog")).not_to_be_visible()
+
+    def sign_in(self, register=False):
+        self.activate("#account")
+        if register:
+            self.activate("#switch")
+        self.fill("name", self.name)
+        self.fill("password", "example-only")
+        self.save()
+        expect(self.page.locator("#account")).to_have_text(self.name)
+
+    def logout(self):
+        self.activate("#account")
+        self.save('[data-action="logout"]')
+        expect(self.page.locator("#account")).to_have_text("Sign in")
+        expect(self.page.locator("article")).to_have_count(0)
+
+    def visit(self, section):
+        self.activate(f'nav a[href="#{section}"]')
+        self.page.reload()
+        expect(self.page.locator("h1")).to_be_visible()
+
+    def find(self):
+        self.visit("explore")
+        search = self.reach("input[type=search]")
+        if self.keyboard:
+            self.page.keyboard.type("demo court")
+        else:
+            search.fill("demo court")
+        expect(self.page.locator(".spot")).to_have_count(1)
+        expect(self.page.locator(".pin")).to_have_count(1)
+        self.activate(".spot")
+        self.select("day", 1)
+        self.select("hours", 1)
+        fits(self.page)
+        return self.page.locator('[name=start] option[value="10"]')
+
+    def request(self):
+        expect(self.find()).to_have_count(1)
+        self.select("start", 3)  # 07:00 opening
+        expect(self.page.locator("[name=start]")).to_have_value("10")
+        expect(self.page.locator("#quote-copy")).to_contain_text(
+            "Estimated cost ₹120. Arrange payment directly with the host outside YAANIQ."
+        )
+        self.save()
+        expect(self.page.locator("article")).to_contain_text("Requested")
+
+
+@pytest.mark.parametrize("width", [360, 390, 768, 1280, 1440])
+def test_booking_journey(profile, width):
+    host, winner, other = [
+        User(profile(width), width, name) for name in ("host", "anya", "rohan")
+    ]
+    h = host.page
+    host.visit("host")
+    host.activate("#publish")
+    host.fill("title", "Demo Court")
+    fits(h)
+    host.save()
+    expect(h.locator("[data-edit]")).to_have_count(1)
+    fits(h)
+    winner.request()
+    other.request()
+
+    host.visit("alerts")
+    expect(h.locator(".badge")).to_have_text("2")
+    expect(h.locator(".unread")).to_have_count(2)
+    host.save("article:first-of-type [data-action]")
+    expect(h.locator(".badge")).to_have_text("1")
+    host.save('[data-action="notifications/read-all"]')
+    expect(h.locator(".badge")).to_have_count(0)
+    host.visit("host")
+    host.save('[data-action="bookings/1/accept"]')
+    expect(h.locator("article:has-text('Confirmed')")).to_have_count(1)
+    expect(h.locator("article:has-text('Declined')")).to_have_count(1)
+    host.activate("[data-edit]")
+    host.fill("price", "85")
+    host.save()
+
+    for user, booking, outcome, message in [
+        (winner, 1, "Confirmed", "was accepted"),
+        (other, 2, "Declined", "was declined"),
+    ]:
+        user.visit("alerts")
+        expect(user.page.locator(".badge")).to_have_text("1")
+        note = user.page.locator("article")
+        expect(note).to_have_count(1)
+        expect(note).to_contain_text(f"Booking #{booking} ")
+        expect(note).to_contain_text(message)
+        user.visit("bookings")
+        history = user.page.locator("article")
+        expect(history).to_have_count(1)
+        expect(history).to_contain_text(outcome)
+        expect(history).to_contain_text("Estimated cost ₹120")
+        fits(user.page)
+
+    expect(other.find()).to_have_count(0)
+    other.page.keyboard.press("Escape")
+    winner.save('[data-action$="/cancel"]')
+    expect(winner.page.locator("article")).to_contain_text("Cancelled")
+    expect(other.find()).to_have_count(1)
+    other.page.keyboard.press("Escape")
+    host.visit("alerts")
+    expect(h.locator(".unread")).to_contain_text("cancelled by the driver")
+
+    host.visit("host")
+    host.save('[data-action$="/pause"]')
+    other.page.reload()
+    expect(other.page.locator(".spot")).to_have_count(8)
+    expect(other.page.locator(".spot:has-text('Demo Court')")).to_have_count(0)
+    host.save('[data-action$="/resume"]')
+    expect(other.find()).to_have_count(1)
+    other.page.keyboard.press("Escape")
+    host.activate("[data-schedule]")
+    fits(h)
+    host.select("opens_4", 11)
+    host.save()
+    expect(other.find()).to_have_count(0)
+    expect(other.page.locator("[name=start]")).to_have_value("11")
+    other.page.keyboard.press("Escape")
+
+    winner.logout()
+    winner.sign_in()
+    expect(winner.page.locator("article")).to_contain_text("Cancelled")
+    winner.logout()
+
+
+def test_filters_empty_results_and_focus(profile):
+    page = profile(360)
+    page.goto("/")
+    search = page.get_by_role("searchbox", name="Search area or station")
+    search.fill("not a station")
+    expect(page.locator(".empty")).to_be_visible()
+    expect(page.locator(".pin")).to_have_count(0)
+    search.fill("Kalyani Nagar")
+    expect(page.locator(".spot")).to_have_count(1)
+    expect(page.locator(".spot")).to_contain_text("Riverside Plaza")
+    search.fill("")
+    page.click("[data-kind=Public]")
+    expect(page.locator(".spot")).to_have_count(3)
+    page.select_option("#plug", "CCS2")
+    expect(page.locator(".spot")).to_have_count(2)
+    for selector in [".spot", ".pin"]:
+        ids = page.locator(selector).evaluate_all(
+            "nodes => nodes.map(n => n.dataset.spot)"
+        )
+        assert ids == ["2", "5"]
+        origin = page.locator(selector).last
+        origin.focus()
+        page.keyboard.press("Enter")
+        dialog = page.get_by_role("dialog", name="Orchid Square")
+        expect(dialog).to_contain_text("Public demo station")
+        expect(dialog.locator("form")).to_have_count(0)
+        page.keyboard.press("Escape")
+        expect(origin).to_be_focused()
+
+
+def test_loading_retry_poll_and_modal(profile):
+    page = profile(390)
+    page.clock.install()
+    held = []
+    page.route("**/api/market", lambda route: held.append(route), times=1)
+    page.goto("/")
+    expect(page.get_by_text("Loading chargers…")).to_be_visible()
+    expect(page.locator("#account")).to_be_disabled()
+    held[0].fulfill(status=503, json={"detail": "Temporarily unavailable"})
+    expect(page.get_by_role("alert")).to_contain_text("Could not load")
+    page.get_by_role("button", name="Retry").click()
+    expect(page.locator(".spot")).to_have_count(8)
+
+    search = page.get_by_role("searchbox")
+    search.fill("Palm")
+    page.route("**/api/market", lambda route: route.abort(), times=1)
+    page.clock.fast_forward(20000)
+    expect(page.locator("#toast")).to_contain_text("Refresh failed")
+    expect(search).to_be_focused()
+    expect(search).to_have_value("Palm")
+    page.keyboard.press("Tab")
+    page.click(".spot")
+    polls = []
+    page.on(
+        "request",
+        lambda req: polls.append(req.url) if req.url.endswith("/api/market") else None,
+    )
+    page.clock.fast_forward(20000)
+    expect(page.locator("dialog")).to_be_visible()
+    assert not polls
+    page.keyboard.press("Escape")
+    with page.expect_response("**/api/market") as response:
+        page.clock.fast_forward(20000)
+    assert response.value.ok
+    expect(page.locator(".spot")).to_have_count(1)
+
+
+def test_failed_form_and_logout_refresh(profile):
+    page = profile(768)
+    user = User(page, 768, "testhost")
+    user.visit("host")
+    user.activate("#publish")
+    user.fill("title", "Keep this title")
+    page.select_option("[name=closes]", "6")
+    user.activate("form .primary")
+    expect(page.get_by_role("alert")).to_contain_text("Closing time")
+    expect(page.get_by_label("Listing name")).to_have_value("Keep this title")
+    expect(page.locator("form .primary")).to_be_enabled()
+    page.select_option("[name=closes]", "18")
+    user.save()
+    expect(page.locator("article")).to_have_count(1)
+    user.activate("#account")
+    page.route("**/api/market", lambda route: route.abort(), times=1)
+    user.activate('[data-action="logout"]')
+    expect(page.locator("#retry")).to_be_visible()
+    expect(page.locator("article")).to_have_count(0)
+    expect(page.locator("#account")).to_have_text("Sign in")
+    page.click("#retry")
+    expect(page.locator("#enter")).to_be_visible()

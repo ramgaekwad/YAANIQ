@@ -1,4 +1,5 @@
 """Static configuration and local Pune demo seed fixtures."""
+
 import os
 from datetime import timedelta, timezone
 from pathlib import Path

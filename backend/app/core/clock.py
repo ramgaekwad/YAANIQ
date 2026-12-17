@@ -1,4 +1,5 @@
 """Injectable clock abstraction returning timezone-aware IST datetimes."""
+
 from datetime import datetime
 from typing import Callable
 

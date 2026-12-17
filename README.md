@@ -50,6 +50,23 @@ node --check web/market.js
 
 Open [Explore](http://127.0.0.1:8010/) or [API docs](http://127.0.0.1:8010/docs). Use fictional accounts and listings only. Stop the server with Ctrl+C.
 
+## Verify the marketplace
+
+Use Node 20 and Python 3.13. Activate the environment first with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. From the repository root run the following commands on either platform.
+
+```sh
+python -m pip install -r backend/market-requirements.txt -r backend/dev-requirements.txt
+python -m playwright install --only-shell chromium
+ruff check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
+ruff format --check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
+node --check web/market.js
+python -B -m pytest tests/unit tests/integration tests/test_market.py tests/browser -q -p no:cacheprovider
+```
+
+On a fresh Linux runner use `python -m playwright install --with-deps --only-shell chromium`. To use installed Chrome instead, set `YAANIQ_BROWSER_CHANNEL=chrome`. Each browser test starts a loopback server with temporary SQLite storage. No running demo or existing account is needed. The optional [pre-commit configuration](.pre-commit-config.yaml) runs the same static checks when installed with `pre-commit install` and the environment active.
+
+See the [Phase 1 verification report](docs/PHASE_1_COMPLETION_REPORT.md) for local results and the outstanding release decision. Running all of `tests/` also requires the [separate research dependencies](docs/ML_AUDIT.md).
+
 ## Try both sides of a booking
 
 1. **Host** — Sign up, open Host space and publish a Type 2 home charger from 07:00 to 22:00 at ₹60/hour. Use a fictional name.
@@ -66,11 +83,11 @@ Seeded homes confirm immediately. Public listings are for discovery only. For ho
 | [web/](web/) | Browser interface, filters, listing forms and illustrative map |
 | [backend/market.py](backend/market.py) and [backend/app/](backend/app/) | Account, listing, schedule, notification, and booking routes, services, and SQLite repository |
 | [backend/market-requirements.txt](backend/market-requirements.txt) | Marketplace runtime dependencies without ML packages |
-| [backend/dev-requirements.txt](backend/dev-requirements.txt) | Development dependencies (Ruff linter/formatter) |
+| [backend/dev-requirements.txt](backend/dev-requirements.txt) | Pinned Ruff and Playwright dependencies |
 | [tests/](tests/) | Unit, integration, and baseline marketplace tests |
 | [docs/](docs/) | Delivery plan and technical references |
 
-Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. The next milestone is **Phase 2 — booking expiry and simulated charging sessions**. Battery research is paused and has no role in booking or pricing.
+Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. Phase 2 remains on hold pending Gate 1 sign-off. Battery research is paused and has no role in booking or pricing.
 
 ## License
 

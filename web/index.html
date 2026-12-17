@@ -19,10 +19,10 @@
       <a href="#host">Host space</a>
       <a href="#alerts" id="nav-alerts">Alerts</a>
     </nav>
-    <button type="button" id="account">Sign in</button>
+    <button type="button" id="account" disabled>Sign in</button>
   </header>
-  <main id="main" tabindex="-1"></main>
-  <dialog aria-modal="true"></dialog>
+  <main id="main" tabindex="-1" aria-busy="true"><p role="status">Loading chargers…</p></main>
+  <dialog aria-modal="true" aria-labelledby="dialog-title"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <script src="/market.js"></script>
 </body>

@@ -4,7 +4,7 @@
 
 ## Phase 1 — What runs today
 
-The browser loads [HTML](../web/index.html), [JavaScript](../web/market.js), [styles](../web/style.css) and the [Pune illustration](../web/pune.svg) from one FastAPI application on port 8010. [market.py](../backend/market.py) owns access checks, availability, quotes and reservation writes. SQLite persists local accounts and bookings.
+The browser loads [HTML](../web/index.html), [JavaScript](../web/market.js), [styles](../web/style.css) and the [Pune illustration](../web/pune.svg) from one FastAPI application on port 8010. [market.py](../backend/market.py) exposes the [application factory](../backend/app/factory.py). It supplies the server clock and SQLite repository to the [routes](../backend/app/api/routes.py). Authentication and booking decisions use that clock. Transactions with expiry cleanup read it after acquiring the write lock. [Booking rules](../backend/app/services/booking_rules.py) implement interval comparisons and quotes. SQLite persists local accounts and bookings.
 
 ```mermaid
 sequenceDiagram

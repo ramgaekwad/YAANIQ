@@ -40,17 +40,54 @@ async function api(path, body, method = 'POST', signal) {
   return json
 }
 
-async function refresh() {
+async function refresh(background = false) {
+  if (background && (refreshController || modal.open || pending || document.hidden)) return
   if (refreshController) refreshController.abort()
   refreshController = new AbortController()
   const seq = ++refreshSeq, epoch = authEpoch
   try {
     const nextData = await api('market', undefined, 'GET', refreshController.signal)
-    if (seq !== refreshSeq || epoch !== authEpoch) return
+    if (seq !== refreshSeq || epoch !== authEpoch || (background && (modal.open || pending))) return
+    // A clock tick alone should not replace the focused control or reset scroll.
+    if (background && data && JSON.stringify({ ...data, now: nextData.now }) === JSON.stringify(nextData)) {
+      data.now = nextData.now
+      return
+    }
     data = nextData
-    render()
+    $('#account').disabled = false
+    renderKeepingFocus()
   } catch (e) {
-    if (e.name !== 'AbortError') notify(e.message)
+    if (e.name === 'AbortError') return
+    if (data) notify('Refresh failed. Availability may be out of date.')
+    else {
+      main.innerHTML = '<section class="dash"><p role="alert">Could not load chargers.</p><button id="retry">Retry</button></section>'
+      $('#retry').onclick = () => refresh()
+    }
+  } finally {
+    if (seq === refreshSeq) {
+      refreshController = null
+      main.setAttribute('aria-busy', 'false')
+    }
+  }
+}
+
+function renderKeepingFocus() {
+  const active = document.activeElement
+  const scroll = $('#list, .dash')?.scrollTop
+  const search = active.matches('input[type=search]')
+  const key = active.getAttributeNames().find(name => name.startsWith('data-'))
+  const tag = active.matches('.pin') ? '.pin' : active.matches('.spot') ? '.spot' : 'button'
+  let selector
+  if (search) selector = 'input[type=search]'
+  else if (active.id) selector = '#' + CSS.escape(active.id)
+  else if (key) selector = tag + '[' + key + '="' + CSS.escape(active.getAttribute(key)) + '"]'
+  render()
+  const container = $('#list, .dash')
+  if (container && scroll) container.scrollTop = scroll
+  if (selector && !active.isConnected) {
+    const replacement = $(selector)
+    replacement?.focus({ preventScroll: true })
+    if (search) replacement?.setSelectionRange(active.selectionStart, active.selectionEnd)
   }
 }
 
@@ -109,9 +146,9 @@ function scale() {
 
 function popup(title, html, trigger = null) {
   if (trigger) lastTrigger = trigger
-  modal.innerHTML = `<button type="button" class="close" aria-label="Close" data-close>×</button><h2>${title}</h2>${html}<p class="error" role="alert"></p>`
+  modal.innerHTML = `<button type="button" class="close" aria-label="Close" data-close>×</button><h2 id="dialog-title">${title}</h2>${html}<p class="error" role="alert"></p>`
   if (!modal.open) modal.showModal()
-  const focusTarget = modal.querySelector('input, select, button.primary, button.close')
+  const focusTarget = modal.querySelector('input, select, button.primary') || modal.querySelector('button.close')
   if (focusTarget) focusTarget.focus()
 }
 
@@ -133,7 +170,7 @@ function auth(register = false, after = () => {}) {
     authEpoch++
     closeModal()
     await refresh()
-    after()
+    if (data?.user) after()
   })
 }
 
@@ -275,7 +312,7 @@ function editSchedule(s, trigger) {
       <span class="sched-day">${label}</span>
       <select name="opens_${wd}" aria-label="${label} opens">${options(Array.from({ length: 24 }, (_, n) => [n, hour(n)]), existing.opens)}</select>
       <select name="closes_${wd}" aria-label="${label} closes">${options(Array.from({ length: 24 }, (_, n) => [n + 1, hour(n + 1)]), existing.closes)}</select>
-      <label class="sched-closed"><input type="checkbox" name="closed_${wd}" ${existing.closed ? 'checked' : ''}> Closed</label>
+      <label class="sched-closed"><input type="checkbox" aria-label="${label} closed" name="closed_${wd}" ${existing.closed ? 'checked' : ''}> Closed</label>
     </div>`
   }).join('')
   popup(`Weekly schedule · ${esc(s.title)}`, `<form>${sched}
@@ -315,7 +352,7 @@ function dashboard() {
     (host ? `<button type="button" class="primary" id="publish">+ List a charger</button>
     ${data.stations.filter(s => s.mine).map(s => `<article><div><strong>${esc(s.title)}</strong><p>${data.areas[s.area]} · ₹${s.price}/hr est. · ${s.enabled ? 'Listed' : 'Paused'}${s.buffer_minutes ? ` · ${s.buffer_minutes}m buffer` : ''}</p></div>
     <div class="actions"><button type="button" data-edit="${s.id}">Edit</button><button type="button" data-schedule="${s.id}">Schedule</button>${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button type="button" data-archive="${s.id}">Archive</button></div></article>`).join('')}<h2>Booking requests</h2>` : '<p class="quote-note">Estimated costs only. Arrange payment directly with the host outside YAANIQ.</p>') +
-    (bookings.map(b => `<article><div><small>#${b.id} · ${b.status}${b.plug ? ` · ${b.plug} · ${b.kw} kW` : ''}</small><strong>${esc(b.title)}</strong><p>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST · Estimated cost ₹${b.amount}. Arrange payment directly outside YAANIQ.</p></div>
+    (bookings.map(b => `<article><div><small>#${b.id} · ${b.status}${b.plug ? ` · ${b.plug} · ${b.kw} kW` : ''}</small><strong>${esc(b.title)}</strong><p>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST · Estimated cost ₹${b.amount}. Arrange payment directly with the host outside YAANIQ.</p></div>
     <div class="actions">${(host && b.status === 'Requested' ? ['accept', 'decline'] : ['Confirmed', 'Requested'].includes(b.status) ? ['cancel'] : []).map(a => action('bookings/' + b.id + '/' + a, a)).join('')}</div></article>`).join('') || '<p>No reservations yet.</p>')}
   </section>`
   if ($('#enter')) $('#enter').onclick = () => auth()
@@ -331,9 +368,15 @@ document.onclick = async e => {
       if (!data?.user) return auth(false)
       popup(esc(data.user), '<button type="button" class="primary" data-action="logout">Sign out</button>', b)
     }
-    if (d.kind) { kind = d.kind; render() }
+    if (d.kind) { kind = d.kind; renderKeepingFocus() }
     if (d.zoom) { zoom = Math.min(1.9, Math.max(1, zoom + Number(d.zoom) * .3)); scale() }
-    if (d.spot) { selected = +d.spot; results(); lastTrigger = b; booking(station(selected)) }
+    if (d.spot) {
+      selected = +d.spot
+      document.querySelectorAll('[data-spot]').forEach(el => el.classList.toggle('chosen', +el.dataset.spot === selected))
+      scale()
+      lastTrigger = b
+      booking(station(selected))
+    }
     if (d.edit) { const s = station(+d.edit); if (s) editListing(s, b) }
     if (d.schedule) { const s = station(+d.schedule); if (s) editSchedule(s, b) }
     if (d.archive) {
@@ -344,8 +387,16 @@ document.onclick = async e => {
       if (d.action.endsWith('/cancel') && !confirm('Cancel this reservation?')) return
       pending = true
       await api(d.action, {})
-      if (d.action === 'logout') authEpoch++
       closeModal()
+      if (d.action === 'logout') {
+        authEpoch++
+        data = null
+        main.replaceChildren()
+        modal.replaceChildren()
+        $('#account').textContent = 'Sign in'
+        $('#account').disabled = true
+        $('#nav-alerts').textContent = 'Alerts'
+      }
       await refresh()
     }
   } catch (err) {
@@ -355,13 +406,12 @@ document.onclick = async e => {
   }
 }
 
-modal.addEventListener('cancel', () => {
-  if (lastTrigger && document.contains(lastTrigger)) setTimeout(() => lastTrigger?.focus(), 0)
+modal.addEventListener('cancel', e => {
+  e.preventDefault()
+  if (!pending) closeModal()
 })
 
 window.onhashchange = render
-window.onfocus = () => { if (!modal.open && !pending && page !== 'explore') refresh() }
-setInterval(() => {
-  if (document.visibilityState === 'visible' && data?.user && !modal.open && !pending && page !== 'explore') refresh()
-}, 20000)
+window.onfocus = () => { if (data) refresh(true) }
+setInterval(() => refresh(true), 20000)
 refresh()

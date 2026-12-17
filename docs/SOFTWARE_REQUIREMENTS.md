@@ -21,7 +21,7 @@
 
 ## Time and price rules
 
-The current demo uses IST, whole-hour starts and one to four hours per booking. The allowed calendar runs from today through seven days ahead, inclusive. Today's start must be later than the current hour. A slot must fit within opening hours on one day. Two intervals that touch at the endpoint do not overlap.
+The current demo uses IST, whole-hour starts and one to four hours per booking. The allowed calendar runs from today through seven days ahead, inclusive. Today's start must be later than the current hour. A slot must fit within opening hours on one day. Intervals may touch after applying the 0, 15 or 30 minute turnaround buffer, including across midnight.
 
 The server calculates the estimate as listed INR per hour multiplied by reserved hours. Example: ₹60 × 2 = ₹120. The figure is a quote only. The parties decide independently how and when to pay, including whether to use UPI. The application must never request a UPI ID, payment QR, screenshot, transaction reference or payment PIN.
 
@@ -34,7 +34,7 @@ The server calculates the estimate as listed INR per hour multiplied by reserved
 | Requested | Host accepts | Confirmed | 1 |
 | Requested | Host declines or accepts a competing request | Declined | 1 |
 | Requested or Confirmed | Participant cancels | Cancelled | 1 |
-| Requested or Confirmed | Relevant deadline passes without the next action | Expired | 2 |
+| Requested or Confirmed | Start passes without approval or confirmed window ends | Expired | 1 (on access) |
 | Confirmed | Host verifies arrival | Active | 2 |
 | Active | Host ends simulated visit | Completed | 2 |
 
@@ -47,4 +47,4 @@ In Phase 2, reject cancellation after check-in. A late active visit must block a
 - **Completion** — “Visit completed. This summary records your charging session only.”
 - **Cancellation** — “Reservation cancelled. Contact the host about any separate arrangements.”
 
-These are proposed labels. Phase 1 still uses demo wording. Maintain a keyboard-accessible list and test the core paths at 360 px and 1280 px.
+These are proposed labels. Maintain a keyboard-accessible list. Test at 360, 390, 768, 1280 and 1440 px, including keyboard-only journeys at 360 and 1280 px.

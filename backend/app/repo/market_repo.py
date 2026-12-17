@@ -1,9 +1,9 @@
 """SQLite repository layer for users, sessions, stations, schedules, bookings, and notifications."""
+
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
 from pathlib import Path
 import sqlite3
-import time
 
 from fastapi import HTTPException
 
@@ -86,11 +86,15 @@ CREATE TABLE IF NOT EXISTS notifications(
 
 def _ensure_column_migrations(db: sqlite3.Connection) -> None:
     """Safely upgrade existing Phase 1 SQLite databases with new columns."""
-    user_cols = {row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()}
+    user_cols = {
+        row["name"] for row in db.execute("PRAGMA table_info(users)").fetchall()
+    }
     if "is_system" not in user_cols:
         db.execute("ALTER TABLE users ADD COLUMN is_system INTEGER NOT NULL DEFAULT 0")
 
-    station_cols = {row["name"] for row in db.execute("PRAGMA table_info(stations)").fetchall()}
+    station_cols = {
+        row["name"] for row in db.execute("PRAGMA table_info(stations)").fetchall()
+    }
     for col, ddl in {
         "instant": "ALTER TABLE stations ADD COLUMN instant INTEGER DEFAULT 0",
         "buffer_minutes": "ALTER TABLE stations ADD COLUMN buffer_minutes INTEGER DEFAULT 0",
@@ -100,7 +104,8 @@ def _ensure_column_migrations(db: sqlite3.Connection) -> None:
             db.execute(ddl)
 
     sched_cols = {
-        row["name"] for row in db.execute("PRAGMA table_info(station_schedules)").fetchall()
+        row["name"]
+        for row in db.execute("PRAGMA table_info(station_schedules)").fetchall()
     }
     if "overridden" not in sched_cols:
         db.execute(
@@ -121,7 +126,9 @@ def _ensure_column_migrations(db: sqlite3.Connection) -> None:
                )"""
         )
 
-    booking_cols = {row["name"] for row in db.execute("PRAGMA table_info(bookings)").fetchall()}
+    booking_cols = {
+        row["name"] for row in db.execute("PRAGMA table_info(bookings)").fetchall()
+    }
     for col, ddl in {
         "snap_title": "ALTER TABLE bookings ADD COLUMN snap_title TEXT",
         "snap_area": "ALTER TABLE bookings ADD COLUMN snap_area INTEGER",
@@ -241,12 +248,14 @@ class MarketRepo:
             _ensure_column_migrations(db)
             _ensure_demo_host_and_seed(db)
 
-    def get_session_user_id(self, db: sqlite3.Connection, token_digest: str | None) -> int | None:
+    def get_session_user_id(
+        self, db: sqlite3.Connection, token_digest: str | None, now: datetime
+    ) -> int | None:
         if not token_digest:
             return None
         row = db.execute(
             "SELECT uid FROM sessions WHERE token=? AND expires>?",
-            (token_digest, time.time()),
+            (token_digest, now.timestamp()),
         ).fetchone()
         return row["uid"] if row else None
 
@@ -279,7 +288,9 @@ class MarketRepo:
             )
             self.add_notification(db, row["driver"], msg, now_iso, booking_id=row["id"])
             if row["owner"] is not None and row["owner"] != row["driver"]:
-                self.add_notification(db, row["owner"], msg, now_iso, booking_id=row["id"])
+                self.add_notification(
+                    db, row["owner"], msg, now_iso, booking_id=row["id"]
+                )
         return expired_count
 
     def get_station_day_window(

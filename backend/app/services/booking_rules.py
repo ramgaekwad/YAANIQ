@@ -1,4 +1,5 @@
 """Pure booking rules: quotes, absolute-time overlap checks, time windows, and state transitions."""
+
 from datetime import date, datetime, timedelta
 
 from fastapi import HTTPException
@@ -25,13 +26,17 @@ def quote(price: int, hours: int) -> int:
     return price * hours
 
 
-def slot_instants(day: str | date, start_hour: int, end_hour: int) -> tuple[datetime, datetime]:
+def slot_instants(
+    day: str | date, start_hour: int, end_hour: int
+) -> tuple[datetime, datetime]:
     """Convert an IST calendar day and [start_hour, end_hour) pair into IST datetimes.
 
     Hour 24 maps to 00:00 of the following calendar day.
     """
     base_date = date.fromisoformat(day) if isinstance(day, str) else day
-    midnight = datetime(base_date.year, base_date.month, base_date.day, 0, 0, tzinfo=IST)
+    midnight = datetime(
+        base_date.year, base_date.month, base_date.day, 0, 0, tzinfo=IST
+    )
     return midnight + timedelta(hours=start_hour), midnight + timedelta(hours=end_hour)
 
 
@@ -95,7 +100,12 @@ def valid_window(
     ):
         raise HTTPException(409, "Choose a future slot within the next seven days.")
 
-    if not enabled or closed_for_day or is_blackout or not (opens <= start < end <= closes):
+    if (
+        not enabled
+        or closed_for_day
+        or is_blackout
+        or not (opens <= start < end <= closes)
+    ):
         raise HTTPException(409, "Outside available hours.")
 
     return chosen, end

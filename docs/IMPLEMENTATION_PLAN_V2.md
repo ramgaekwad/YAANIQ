@@ -6,6 +6,10 @@
 
 This revises the original implementation plan against the current folder. Phase 2 tasks use the YAANIQ prefix and retain their original numbers. Checkboxes describe future work. The findings below describe this snapshot. A owns backend and data, B owns browser and UX. Both sign off integration.
 
+## Stabilization update
+
+The baseline and checkboxes below record the original plan. For current evidence, see the [Phase 1 completion report](PHASE_1_COMPLETION_REPORT.md) and [repeatable verification commands](../README.md#verify-the-marketplace). Hosted CI and joint sign-off remain outstanding.
+
 ## 1. Scope and baseline
 
 YAANIQ helps drivers in India find compatible charging points and reserve time at host locations. One account can drive and host. It cannot book its own listing. The prototype uses standalone FastAPI, SQLite and plain JavaScript on port 8010. Use fictional data only. The eight Pune examples comprise five instant-confirmation homes and three view-only public points on an illustrative SVG. User-created homes require approval.

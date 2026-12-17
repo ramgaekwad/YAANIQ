@@ -1,4 +1,5 @@
 """Application factory wiring repository, clock, middleware, routes, and static files."""
+
 from contextlib import asynccontextmanager
 from pathlib import Path
 

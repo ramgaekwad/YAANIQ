@@ -2,20 +2,21 @@
 
 [Requirements](SOFTWARE_REQUIREMENTS.md) · [Phase exits](DEVELOPMENT_ROADMAP.md) · [Marketplace tests](../tests/test_market.py)
 
-## Run the existing checks
+## Reproduce the checks
 
-From the repository root after [setup](../README.md#run-phase-1-locally), run `.\.venv\Scripts\python.exe -m pytest tests/test_market.py -q`. The three current test functions use disposable SQLite databases. The battery and benchmark tests require separate dependencies and do not count toward marketplace coverage.
+Follow [Verify the marketplace](../README.md#verify-the-marketplace) for dependency installation, browser setup and commands. The [CI workflow](../.github/workflows/ci.yml) runs scoped Ruff lint and formatting, Node syntax, Python tests and real Playwright journeys. Battery and benchmark tests require separate dependencies and count only toward the full repository total.
 
-## Phase 1 — Baseline
+## Phase 1 — Automated coverage
 
-| ID | Covers | Procedure and expected result | Evidence |
-| --- | --- | --- | --- |
-| T01 | R01 | Register, sign out, reject an old session, sign back in and see only participant bookings. | Automated account and host tests |
-| T02 | R02 | Compare home, public, connector, search and empty results between pins and list. Reject public booking. | Public booking rejection automated. Full UI matrix pending. |
-| T03 | R03, R04 | Publish, reject unauthorized changes, approve one of two requests, verify the other is declined, cancel and rebook. Pause and resume. | Automated except resume and full browser flow |
-| T04 | R04 | Race two requests for a seeded home. Expect one 201 and one 409. Reject partial overlap, allow an adjacent slot. | Automated concurrent reservation test |
+| ID | Requirement | Evidence |
+| --- | --- | --- |
+| T01 | R01 | Registration, login, account isolation, just before and exactly at 24 hours, replay, logout and unauthorized actions in [integration tests](../tests/integration/test_phase1_marketplace.py). |
+| T02 | R02 | Search, source and connector filters, matching list and pin IDs, empty results, public view-only dialogs and Escape focus return in [browser tests](../tests/browser/test_marketplace.py). |
+| T03 | R03, R04 | Host controls, conflicting drivers, alerts, cancellation, pause/resume, weekly hours, archive and listing regressions R2/R3 across API and browser tests. |
+| T04 | R04 | [Concurrent reservations and approvals](../tests/test_market.py), partial overlap, exact adjacency, midnight buffers R1 and [time boundaries](../tests/unit/test_booking_rules.py). |
+| T05 | R05 | Both drivers retain ₹120 for two hours after a change from ₹60 to ₹85 per hour and reload. Booking dialog explains direct payment outside YAANIQ. |
 
-Repeat the [two-account walkthrough](../README.md#try-both-sides-of-a-booking) at 360 px and 1280 px. Use separate browser profiles and a third test account for the competing driver. Record actual outcomes. No real transfer is part of a test.
+The browser fixture starts a real Uvicorn server on a temporary loopback port, with a separate SQLite database per test and a fixed Thursday in IST. Host and two drivers use independent contexts at each of 360, 390, 768, 1280 and 1440 px. At 360 and 1280 px forms and navigation use the keyboard. Dedicated tests simulate failed fetches, check form recovery, and verify that logout clears account data even when the next refresh fails. See the [completion report](PHASE_1_COMPLETION_REPORT.md) for observed results and limits.
 
 ## Phase 2 — Planned visit tests
 

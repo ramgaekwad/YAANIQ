@@ -1,5 +1,6 @@
 """Marketplace API routes and Pydantic schemas."""
-from datetime import date, timedelta
+
+from datetime import date, datetime, timedelta
 import sqlite3
 from typing import Literal
 
@@ -7,8 +8,19 @@ from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..core.clock import Clock
-from ..core.config import AREAS, COOKIE_NAME, DEMO_HOST_NAME, SESSION_TTL_SECONDS, cookie_secure
-from ..core.security import hash_password, hash_token, new_session_token, verify_password
+from ..core.config import (
+    AREAS,
+    COOKIE_NAME,
+    DEMO_HOST_NAME,
+    SESSION_TTL_SECONDS,
+    cookie_secure,
+)
+from ..core.security import (
+    hash_password,
+    hash_token,
+    new_session_token,
+    verify_password,
+)
 from ..repo.market_repo import MarketRepo
 from ..services.booking_rules import next_status, overlaps, quote, valid_window
 
@@ -64,9 +76,17 @@ class Reservation(Payload):
     hours: int = Field(ge=1, le=4)
 
 
-def _require_user(repo: MarketRepo, db: sqlite3.Connection, request: Request, required: bool = True):
+def _require_user(
+    repo: MarketRepo,
+    db: sqlite3.Connection,
+    request: Request,
+    now: datetime,
+    required: bool = True,
+):
     raw_token = request.cookies.get(COOKIE_NAME)
-    uid = repo.get_session_user_id(db, hash_token(raw_token) if raw_token else None)
+    uid = repo.get_session_user_id(
+        db, hash_token(raw_token) if raw_token else None, now
+    )
     if uid is None and required:
         raise HTTPException(401, "Sign in to continue.")
     return uid
@@ -95,10 +115,16 @@ def _validate_live_bookings_against_listing(
     for row in live_bookings:
         chosen = date.fromisoformat(row["day"])
         opens, closes, closed = schedule_by_wd[chosen.weekday()]
-        if closed or row["day"] in blackouts or not (opens <= row["start"] < row["end"] <= closes):
+        if (
+            closed
+            or row["day"] in blackouts
+            or not (opens <= row["start"] < row["end"] <= closes)
+        ):
             invalid_ids.add(row["id"])
 
-    confirmed = [row for row in live_bookings if row["status"] in ("Confirmed", "Active")]
+    confirmed = [
+        row for row in live_bookings if row["status"] in ("Confirmed", "Active")
+    ]
     for idx, a in enumerate(confirmed):
         for b in confirmed[idx + 1 :]:
             if overlaps(
@@ -121,12 +147,18 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     router = APIRouter()
 
     @router.post("/api/account/{action}")
-    def account(action: Literal["register", "login"], data: Account, response: Response):
+    def account(
+        action: Literal["register", "login"], data: Account, response: Response
+    ):
         with repo.connect(write=True) as db:
-            row = db.execute("SELECT * FROM users WHERE name=?", (data.name,)).fetchone()
+            row = db.execute(
+                "SELECT * FROM users WHERE name=?", (data.name,)
+            ).fetchone()
             if action == "register":
                 if data.name.lower() == DEMO_HOST_NAME or row:
-                    raise HTTPException(409, "Username taken. Sign in or pick another name.")
+                    raise HTTPException(
+                        409, "Username taken. Sign in or pick another name."
+                    )
                 salt, digest = hash_password(data.password)
                 uid = db.execute(
                     "INSERT INTO users(name, salt, digest, is_system) VALUES(?, ?, ?, 0)",
@@ -163,7 +195,9 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
         raw_token = request.cookies.get(COOKIE_NAME)
         if raw_token:
             with repo.connect(write=True) as db:
-                db.execute("DELETE FROM sessions WHERE token=?", (hash_token(raw_token),))
+                db.execute(
+                    "DELETE FROM sessions WHERE token=?", (hash_token(raw_token),)
+                )
         response.delete_cookie(COOKIE_NAME)
         return {}
 
@@ -171,7 +205,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     def market(request: Request, response: Response):
         response.headers["Cache-Control"] = "no-store"
         with repo.connect_with_expiry(clock) as (db, now):
-            uid = _require_user(repo, db, request, required=False)
+            uid = _require_user(repo, db, request, now, required=False)
             user = (
                 db.execute("SELECT name FROM users WHERE id=?", (uid,)).fetchone()
                 if uid is not None
@@ -186,8 +220,12 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             ).fetchall()
 
             station_ids = [s["id"] for s in station_rows]
-            schedules_by_station: dict[int, list[dict]] = {sid: [] for sid in station_ids}
-            blackouts_by_station: dict[int, list[str]] = {sid: [] for sid in station_ids}
+            schedules_by_station: dict[int, list[dict]] = {
+                sid: [] for sid in station_ids
+            }
+            blackouts_by_station: dict[int, list[str]] = {
+                sid: [] for sid in station_ids
+            }
             if station_ids:
                 placeholders = ",".join("?" for _ in station_ids)
                 for row in db.execute(
@@ -286,7 +324,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
         if data.closes <= data.opens:
             raise HTTPException(422, "Closing time must follow opening time.")
         with repo.connect(write=True) as db:
-            uid = _require_user(repo, db, request)
+            uid = _require_user(repo, db, request, clock())
             key = db.execute(
                 """INSERT INTO stations
                    (owner, title, area, plug, kw, price, opens, closes, kind, instant, buffer_minutes)
@@ -317,8 +355,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
         raw_updates = data.model_dump(exclude_none=True)
         reset_schedule = bool(raw_updates.pop("reset_schedule", False))
 
-        with repo.connect_with_expiry(clock) as (db, _now):
-            uid = _require_user(repo, db, request)
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request, now)
             station = db.execute(
                 "SELECT * FROM stations WHERE id=? AND owner=? AND archived=0",
                 (key, uid),
@@ -341,14 +379,20 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 "SELECT weekday, opens, closes, closed, overridden FROM station_schedules WHERE station_id=?",
                 (key,),
             ).fetchall()
-            hours_changed = new_opens != station["opens"] or new_closes != station["closes"]
+            hours_changed = (
+                new_opens != station["opens"] or new_closes != station["closes"]
+            )
             resulting_sched: dict[int, tuple[int, int, bool]] = {}
             for row in sched_rows:
                 wd = row["weekday"]
                 if reset_schedule or (hours_changed and not row["overridden"]):
                     resulting_sched[wd] = (new_opens, new_closes, False)
                 else:
-                    resulting_sched[wd] = (row["opens"], row["closes"], bool(row["closed"]))
+                    resulting_sched[wd] = (
+                        row["opens"],
+                        row["closes"],
+                        bool(row["closed"]),
+                    )
 
             blackouts = {
                 r["day"]
@@ -408,10 +452,12 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 raise HTTPException(422, "Closing time must follow opening time.")
         if seen_days != set(range(7)):
             raise HTTPException(422, "Schedule must include all 7 weekdays (0–6).")
-        parsed_blackouts = sorted({_parse_iso_day(day).isoformat() for day in data.blackouts})
+        parsed_blackouts = sorted(
+            {_parse_iso_day(day).isoformat() for day in data.blackouts}
+        )
 
-        with repo.connect_with_expiry(clock) as (db, _now):
-            uid = _require_user(repo, db, request)
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request, now)
             station = db.execute(
                 "SELECT * FROM stations WHERE id=? AND owner=? AND archived=0",
                 (key, uid),
@@ -455,7 +501,14 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                          closes=excluded.closes,
                          closed=excluded.closed,
                          overridden=excluded.overridden""",
-                    (key, entry.weekday, entry.opens, entry.closes, int(entry.closed), is_override),
+                    (
+                        key,
+                        entry.weekday,
+                        entry.opens,
+                        entry.closes,
+                        int(entry.closed),
+                        is_override,
+                    ),
                 )
             db.execute("DELETE FROM station_blackouts WHERE station_id=?", (key,))
             for day in parsed_blackouts:
@@ -467,8 +520,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
 
     @router.delete("/api/stations/{key}")
     def archive_station(key: int, request: Request):
-        with repo.connect_with_expiry(clock) as (db, _now):
-            uid = _require_user(repo, db, request)
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request, now)
             station = db.execute(
                 "SELECT * FROM stations WHERE id=? AND owner=? AND archived=0",
                 (key, uid),
@@ -495,7 +548,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     @router.post("/api/stations/{key}/{action}")
     def toggle(key: int, action: Literal["pause", "resume"], request: Request):
         with repo.connect_with_expiry(clock) as (db, now):
-            uid = _require_user(repo, db, request)
+            uid = _require_user(repo, db, request, now)
             updated = db.execute(
                 "UPDATE stations SET enabled=? WHERE id=? AND owner=? AND archived=0",
                 (int(action == "resume"), key, uid),
@@ -532,7 +585,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     def reserve(data: Reservation, request: Request):
         chosen = _parse_iso_day(data.day)
         with repo.connect_with_expiry(clock) as (db, now):
-            uid = _require_user(repo, db, request)
+            uid = _require_user(repo, db, request, now)
             station = db.execute(
                 "SELECT * FROM stations WHERE id=? AND archived=0",
                 (data.station,),
@@ -558,7 +611,9 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             if repo.find_confirmed_conflict(
                 db, station["id"], data.day, data.start, end, station["buffer_minutes"]
             ):
-                raise HTTPException(409, "That slot is already booked. Choose another time.")
+                raise HTTPException(
+                    409, "That slot is already booked. Choose another time."
+                )
 
             status = "Confirmed" if station["instant"] else "Requested"
             amount = quote(station["price"], data.hours)
@@ -605,14 +660,20 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             return {"id": key, "status": status}
 
     @router.post("/api/bookings/{key}/{action}")
-    def change(key: int, action: Literal["accept", "decline", "cancel"], request: Request):
+    def change(
+        key: int, action: Literal["accept", "decline", "cancel"], request: Request
+    ):
         with repo.connect_with_expiry(clock) as (db, now):
-            uid = _require_user(repo, db, request)
+            uid = _require_user(repo, db, request, now)
             booking = db.execute("SELECT * FROM bookings WHERE id=?", (key,)).fetchone()
             if not booking:
                 raise HTTPException(404, "Unknown booking.")
-            station = db.execute("SELECT * FROM stations WHERE id=?", (booking["station"],)).fetchone()
-            if uid != station["owner"] and not (action == "cancel" and uid == booking["driver"]):
+            station = db.execute(
+                "SELECT * FROM stations WHERE id=?", (booking["station"],)
+            ).fetchone()
+            if uid != station["owner"] and not (
+                action == "cancel" and uid == booking["driver"]
+            ):
                 raise HTTPException(403, "Access denied.")
 
             target_status = next_status(booking["status"], action)
@@ -622,8 +683,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 if station["archived"]:
                     raise HTTPException(409, "Listing unavailable.")
                 chosen = _parse_iso_day(booking["day"])
-                opens, closes, closed_for_day, is_blackout = repo.get_station_day_window(
-                    db, station, chosen
+                opens, closes, closed_for_day, is_blackout = (
+                    repo.get_station_day_window(db, station, chosen)
                 )
                 valid_window(
                     now,
@@ -645,9 +706,13 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     station["buffer_minutes"],
                     exclude_booking_id=key,
                 ):
-                    raise HTTPException(409, "That slot is already booked. Choose another time.")
+                    raise HTTPException(
+                        409, "That slot is already booked. Choose another time."
+                    )
 
-                competing = repo.list_neighbor_requests(db, station["id"], booking["day"], key)
+                competing = repo.list_neighbor_requests(
+                    db, station["id"], booking["day"], key
+                )
                 for req in competing:
                     if overlaps(
                         req["start"],
@@ -658,7 +723,10 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                         a_day=req["day"],
                         b_day=booking["day"],
                     ):
-                        db.execute("UPDATE bookings SET status='Declined' WHERE id=?", (req["id"],))
+                        db.execute(
+                            "UPDATE bookings SET status='Declined' WHERE id=?",
+                            (req["id"],),
+                        )
                         repo.add_notification(
                             db,
                             req["driver"],
@@ -686,7 +754,9 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     booking_id=key,
                 )
             elif action == "cancel":
-                recipient = station["owner"] if uid == booking["driver"] else booking["driver"]
+                recipient = (
+                    station["owner"] if uid == booking["driver"] else booking["driver"]
+                )
                 if recipient is not None:
                     actor = "driver" if uid == booking["driver"] else "host"
                     repo.add_notification(
@@ -702,7 +772,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     @router.get("/api/notifications")
     def list_notifications(request: Request):
         with repo.connect() as db:
-            uid = _require_user(repo, db, request)
+            uid = _require_user(repo, db, request, clock())
             rows = db.execute(
                 """SELECT id, booking_id, message, created_at, read_at
                    FROM notifications
@@ -715,9 +785,10 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
 
     @router.post("/api/notifications/read-all")
     def read_all_notifications(request: Request):
-        now_iso = clock().isoformat()
         with repo.connect(write=True) as db:
-            uid = _require_user(repo, db, request)
+            now = clock()
+            uid = _require_user(repo, db, request, now)
+            now_iso = now.isoformat()
             db.execute(
                 "UPDATE notifications SET read_at=? WHERE user_id=? AND read_at IS NULL",
                 (now_iso, uid),
@@ -726,9 +797,10 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
 
     @router.post("/api/notifications/{note_id}/read")
     def read_notification(note_id: int, request: Request):
-        now_iso = clock().isoformat()
         with repo.connect(write=True) as db:
-            uid = _require_user(repo, db, request)
+            now = clock()
+            uid = _require_user(repo, db, request, now)
+            now_iso = now.isoformat()
             updated = db.execute(
                 """UPDATE notifications
                    SET read_at=COALESCE(read_at, ?)

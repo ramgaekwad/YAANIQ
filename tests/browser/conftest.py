@@ -1,0 +1,73 @@
+"""Run the real ASGI app on loopback with a disposable database per test."""
+
+from datetime import datetime
+import os
+import socket
+import threading
+import time
+
+import pytest
+import uvicorn
+from playwright.sync_api import sync_playwright
+
+from backend.market import IST, create_market
+
+
+@pytest.fixture(scope="session")
+def browser():
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(
+            channel=os.getenv("YAANIQ_BROWSER_CHANNEL")
+        )
+        yield browser
+        browser.close()
+
+
+@pytest.fixture
+def server(tmp_path):
+    # Thursday, so tomorrow is Friday regardless of the runner's time zone.
+    app = create_market(
+        tmp_path / "browser.db", lambda: datetime(2026, 12, 17, 9, tzinfo=IST)
+    )
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, log_level="error", ws="none"))
+        thread = threading.Thread(
+            target=server.run, kwargs={"sockets": [sock]}, daemon=True
+        )
+        thread.start()
+        try:
+            deadline = time.monotonic() + 10
+            while not server.started:
+                assert thread.is_alive() and time.monotonic() < deadline, (
+                    "Server startup failed"
+                )
+                time.sleep(0.02)
+            yield f"http://127.0.0.1:{port}"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=10)
+            assert not thread.is_alive()
+
+
+@pytest.fixture
+def profile(browser, server):
+    contexts = []
+    errors = []
+
+    def create(width):
+        context = browser.new_context(
+            base_url=server, viewport={"width": width, "height": 800}
+        )
+        contexts.append(context)
+        page = context.new_page()
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.on("dialog", lambda dialog: dialog.accept())
+        page.set_default_timeout(6000)
+        return page
+
+    yield create
+    for context in contexts:
+        context.close()
+    assert not errors, errors

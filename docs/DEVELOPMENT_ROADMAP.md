@@ -10,11 +10,11 @@ This is the phase order for both contributors. Phase 1 is the existing local dem
 
 **Implemented locally.** The [marketplace walkthrough](../README.md#try-both-sides-of-a-booking) covers accounts, eight Pune fixtures, map and list filters, publishing, pause/resume, requests, approval and cancellation.
 
-**Exit check** — Repeat the walkthrough in two browser profiles, including a conflicting request and an adjacent booking. The backend tests already cover these rules. Record any UI differences before changing the lifecycle.
+**Exit check** — Review the [Phase 1 completion report](PHASE_1_COMPLETION_REPORT.md) and confirm a clean marketplace CI run. Three independent browser profiles cover conflicting requests. API tests cover adjacency and concurrent approvals.
 
 ## Phase 2 — Booking expiry and simulated visits
 
-**Next.** Deliver one complete visit without any payment dependency. Work in this order.
+**Proposed after Gate 1.** On-access expiry already protects Phase 1 bookings. Deliver one complete visit without any payment dependency. Work in this order.
 
 | Ticket | Owner | Depends on | Result to demonstrate |
 | --- | --- | --- | --- |

@@ -6,7 +6,7 @@
 
 [Live schema when running](http://127.0.0.1:8010/docs) · [Source](../backend/market.py)
 
-Use JSON and the same browser session. Registration and login set the HttpOnly `yaaniq_session` cookie for 24 hours. Browsing is public. Listing changes and reservations require the cookie. The battery API token has no role here.
+Use JSON and the same browser session. Registration and login set the HttpOnly `yaaniq_session` cookie for 24 hours. The server checks the same injected clock at issuance and validation. Expiry is absolute. At exactly 24 hours the token no longer grants access, even if a client resends it. Logout revokes only the presented session. Browsing is public. An expired or missing cookie yields an anonymous market with empty bookings and notifications. Protected endpoints return 401 for otherwise valid requests. Listing changes and reservations require the cookie. The battery API token has no role here.
 
 | Method and path | Input | Success |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ Use JSON and the same browser session. Registration and login set the HttpOnly `
 3. In the driver's separate session, use the returned station ID and a valid future IST date. Example body shape for a booking is `{"station":9,"day":"YYYY-MM-DD","start":10,"hours":2}`. Replace both example values. Never submit a price with the request.
 4. The host accepts using the **booking** ID. Refresh the market for each participant. The example amount is 120 whole rupees. The driver sees the reservation under My bookings.
 
-Public station rows cannot be booked even if their owner is null. The client filters station data locally. The public busy list contains confirmed station intervals without driver details. Changes from another account require refresh.
+Public station rows cannot be booked even if their owner is null. The client filters station data locally. The public busy list contains confirmed station intervals without driver details. The browser refreshes after writes and polls every 20 seconds while visible, including on Explore. A dialog or pending request defers background polling.
 
 ### Failure handling
 

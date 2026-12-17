@@ -1,4 +1,5 @@
 """Unit tests for pure marketplace booking rules and state transitions."""
+
 from datetime import datetime
 
 from fastapi import HTTPException
@@ -27,11 +28,11 @@ def test_quote_computes_integer_inr():
     ("a", "b", "buf", "expected"),
     [
         ((10, 12), (12, 14), 0, False),  # adjacent slots do not overlap without buffer
-        ((10, 12), (11, 13), 0, True),   # partial overlap
-        ((10, 12), (10, 12), 0, True),   # exact overlap
+        ((10, 12), (11, 13), 0, True),  # partial overlap
+        ((10, 12), (10, 12), 0, True),  # exact overlap
         ((10, 12), (12, 14), 15, True),  # 15m buffer blocks immediate adjacent hour
         ((10, 12), (12, 14), 30, True),  # 30m buffer blocks immediate adjacent hour
-        ((10, 12), (13, 14), 30, False), # 1 hour gap satisfies 30m buffer
+        ((10, 12), (13, 14), 30, False),  # 1 hour gap satisfies 30m buffer
     ],
 )
 def test_overlaps_and_buffers(a, b, buf, expected):
@@ -53,11 +54,15 @@ def test_cross_midnight_overlaps_with_buffer(buf, expected):
     assert s1 < e1
 
     assert (
-        overlaps(23, 24, 0, 1, buffer_minutes=buf, a_day="2026-12-18", b_day="2026-12-19")
+        overlaps(
+            23, 24, 0, 1, buffer_minutes=buf, a_day="2026-12-18", b_day="2026-12-19"
+        )
         is expected
     )
     assert (
-        overlaps(0, 1, 23, 24, buffer_minutes=buf, a_day="2026-12-19", b_day="2026-12-18")
+        overlaps(
+            0, 1, 23, 24, buffer_minutes=buf, a_day="2026-12-19", b_day="2026-12-18"
+        )
         is expected
     )
 
@@ -112,7 +117,12 @@ def test_next_status_table():
     assert next_status("Requested", "cancel") == "Cancelled"
     assert next_status("Confirmed", "cancel") == "Cancelled"
 
-    for bad in (("Confirmed", "accept"), ("Declined", "cancel"), ("Cancelled", "accept"), ("Expired", "accept")):
+    for bad in (
+        ("Confirmed", "accept"),
+        ("Declined", "cancel"),
+        ("Cancelled", "accept"),
+        ("Expired", "accept"),
+    ):
         with pytest.raises(HTTPException) as exc:
             next_status(*bad)
         assert exc.value.status_code == 409

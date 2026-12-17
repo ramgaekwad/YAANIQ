@@ -9,15 +9,18 @@ The local database is `market.sqlite3`. Startup creates tables and inserts missi
 | Table | Stored fields | Purpose |
 | --- | --- | --- |
 | users | id, name, salt, digest | Account identity and password verification |
-| sessions | token, uid, expires | Login sessions only, valid for 24 hours |
-| stations | id, owner, title, area, plug, kw, price, kind, opens, closes, enabled | One listing with daily hours, area index and integer INR per hour |
-| bookings | id, driver, station, day, start, end, amount, status | Time reservation and original estimated amount in whole INR |
+| sessions | token, uid, expires | SHA-256 token digest, user and absolute Unix expiry. Valid only while server time is below expiry |
+| stations | id, owner, title, area, plug, kw, price, kind, opens, closes, enabled, instant, buffer_minutes, archived | One listing with daily hours, area index and integer INR per hour |
+| bookings | id, driver, station, day, start, end, amount, status, snap_title, snap_area, snap_plug, snap_kw, snap_price | Reservation with original terms and whole-INR estimate |
+| station_schedules | station_id, weekday, opens, closes, closed, overridden | Weekly hours and inheritance |
+| station_blackouts | station_id, day | Dates unavailable for booking |
+| notifications | id, user_id, booking_id, message, created_at, read_at | Per-account inbox |
 
 The server sets `amount = price × hours`. It remains the original quote even if the parties agree otherwise privately. Never interpret this field as money received or owed. Keep UPI handles, financial credentials, transfer IDs, screenshots and payment states out of the product schema.
 
 ### Overlap rule
 
-A write starts with `BEGIN IMMEDIATE`. The server checks for an existing confirmation on the same station and day where `existing.start < new.end` and `existing.end > new.start`. An accepted request declines overlapping requests in the same transaction. A partial unique index guards duplicate live requests by the same driver, station, day and start. It cannot prevent all overlaps on its own.
+A write starts with `BEGIN IMMEDIATE`. The server checks the same station across neighbouring IST dates. Hour 24 is midnight the next day. Compare half-open intervals with the station buffer added once to each end. Exact adjacency is allowed with zero buffer. An accepted request declines overlapping requests in the same transaction. A partial unique index guards duplicate live requests by the same driver, station, day and start. It cannot prevent all overlaps on its own.
 
 ## Phase 2 — Proposed additions
 

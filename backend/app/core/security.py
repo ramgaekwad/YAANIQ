@@ -1,4 +1,5 @@
 """Password hashing and session token hashing helpers."""
+
 import hashlib
 import secrets
 
