@@ -24,7 +24,7 @@ from ..core.security import (
 from ..repo.market_repo import MarketRepo
 from ..repo import lifecycle
 from ..repo.receipts import Receipt
-from ..services.booking_rules import next_status, overlaps, quote, valid_window
+from ..services.booking_rules import overlaps, quote, valid_window
 
 
 class Payload(BaseModel):
@@ -155,7 +155,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     def account(
         action: Literal["register", "login"], data: Account, response: Response
     ):
-        with repo.connect(write=True) as db:
+        with repo.connect_with_expiry(clock) as (db, now):
             row = db.execute(
                 "SELECT * FROM users WHERE name=?", (data.name,)
             ).fetchone()
@@ -179,7 +179,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 uid = row["id"]
 
             raw_token = new_session_token()
-            now_epoch = clock().timestamp()
+            now_epoch = now.timestamp()
             db.execute("DELETE FROM sessions WHERE expires<=?", (now_epoch,))
             db.execute(
                 "INSERT INTO sessions(token, uid, expires) VALUES(?, ?, ?)",
@@ -199,7 +199,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     def logout(request: Request, response: Response):
         raw_token = request.cookies.get(COOKIE_NAME)
         if raw_token:
-            with repo.connect(write=True) as db:
+            with repo.connect_with_expiry(clock) as (db, now):
                 db.execute(
                     "DELETE FROM sessions WHERE token=?", (hash_token(raw_token),)
                 )
@@ -334,8 +334,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     def publish(data: StationCreate, request: Request):
         if data.closes <= data.opens:
             raise HTTPException(422, "Closing time must follow opening time.")
-        with repo.connect(write=True) as db:
-            uid = _require_user(repo, db, request, clock())
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request, now)
             key = db.execute(
                 """INSERT INTO stations
                    (owner, title, area, plug, kw, price, opens, closes, kind, instant, buffer_minutes)
@@ -603,8 +603,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             if not station or station["kind"] != "Home" or station["owner"] == uid:
                 raise HTTPException(403, "This listing cannot be booked.")
 
-            opens, closes, closed_for_day, is_blackout = repo.get_station_day_window(
-                db, station, chosen
+            opens, closes, closed_for_day, is_blackout = (
+                lifecycle.get_station_day_window(db, station, chosen)
             )
             _, end = valid_window(
                 now,
@@ -668,7 +668,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 uid,
             )
             if status == "Confirmed":
-                repo.displace(db, now, station, data.day, data.start, end, key)
+                lifecycle.displace(db, now, station, data.day, data.start, end, key)
             if status == "Requested" and station["owner"] is not None:
                 repo.add_notification(
                     db,
@@ -715,36 +715,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             )
             if receipt.result:
                 return receipt.result
-            next_status(booking["status"], action)
-            if action == "accept":
-                if station["archived"]:
-                    raise HTTPException(409, "Listing unavailable.")
-                chosen = _parse_iso_day(booking["day"])
-                opens, closes, closed_for_day, is_blackout = (
-                    repo.get_station_day_window(db, station, chosen)
-                )
-                valid_window(
-                    now,
-                    booking["day"],
-                    booking["start"],
-                    booking["end"] - booking["start"],
-                    opens,
-                    closes,
-                    enabled=bool(station["enabled"]),
-                    closed_for_day=closed_for_day,
-                    is_blackout=is_blackout,
-                )
             target_status = lifecycle.transition(db, now, key, action, uid)
-            if action == "accept":
-                repo.displace(
-                    db,
-                    now,
-                    station,
-                    booking["day"],
-                    booking["start"],
-                    booking["end"],
-                    key,
-                )
             receipt.save(key, target_status)
             return {"status": target_status}
 
@@ -764,8 +735,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
 
     @router.post("/api/notifications/read-all")
     def read_all_notifications(request: Request):
-        with repo.connect(write=True) as db:
-            now = clock()
+        with repo.connect_with_expiry(clock) as (db, now):
             uid = _require_user(repo, db, request, now)
             now_iso = now.isoformat()
             db.execute(
@@ -776,8 +746,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
 
     @router.post("/api/notifications/{note_id}/read")
     def read_notification(note_id: int, request: Request):
-        with repo.connect(write=True) as db:
-            now = clock()
+        with repo.connect_with_expiry(clock) as (db, now):
             uid = _require_user(repo, db, request, now)
             now_iso = now.isoformat()
             updated = db.execute(

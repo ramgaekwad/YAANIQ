@@ -6,9 +6,10 @@ from pathlib import Path
 import sqlite3
 import tempfile
 
+from ..core.clock import read_clock
 from ..services.booking_rules import TRANSITIONS, slot_instants
 
-VERSION = 2
+VERSION = 3
 
 
 def micros(now):
@@ -57,7 +58,7 @@ def backup(path, now):
                 raise ValueError("Backup verification failed")
 
 
-def validate_schema(db):
+def validate_schema(db, version=VERSION):
     required = {
         "booking_events",
         "charging_sessions",
@@ -71,7 +72,26 @@ def validate_schema(db):
         "one_delivery",
         "require_visit",
         "require_event",
+        "initial_booking",
+        "visit_interval",
+        "close_once",
+        "require_confirmation",
+        "frozen_booking",
+        "protect_session_history_DELETE",
+        "protect_session_history_UPDATE",
+        "protect_charging_sessions_DELETE",
     }
+    if version >= 3:
+        required.update(
+            {
+                "reserved_hours",
+                "reserve_insert",
+                "reserve_update",
+                "valid_booking",
+                "event_origin",
+                "delivery_booking",
+            }
+        )
     present = {r[0] for r in db.execute("SELECT name FROM sqlite_master")}
     if not required <= present:
         raise ValueError("Incomplete marketplace schema")
@@ -85,9 +105,9 @@ def upgrade(db, path, clock, baseline):
     if version == VERSION:
         validate_schema(db)
         return
-    if version not in (0, 1):
+    if version not in (0, 1, 2):
         raise ValueError("Unsupported marketplace schema")
-    now = clock()
+    now = read_clock(clock)
     tables = {
         r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type='table'")
     }
@@ -101,6 +121,22 @@ def upgrade(db, path, clock, baseline):
     if version == 0:
         baseline(db)
         db.execute("PRAGMA user_version=1")
+    if version < 2:
+        install_visits(db, now)
+        db.execute("PRAGMA user_version=2")
+    validate_schema(db, 2)
+    statements(db, Path(__file__).with_name("0003_integrity.sql").read_text())
+    if (
+        db.execute("""SELECT 1 FROM reserved_hours a JOIN reserved_hours b
+        ON a.station=b.station AND a.day=b.day AND a.id<b.id
+        AND a.first_hour<b.last_hour AND b.first_hour<a.last_hour LIMIT 1""").fetchone()
+    ):
+        raise ValueError("Overlapping reservations require review")
+    validate_schema(db)
+    db.execute("PRAGMA user_version=3")
+
+
+def install_visits(db, now):
     if db.execute("""SELECT 1 FROM bookings WHERE driver IS NULL OR station IS NULL
            OR day IS NULL OR amount IS NULL OR start IS NULL OR end IS NULL""").fetchone():
         raise ValueError("Incomplete booking")
@@ -131,5 +167,3 @@ def upgrade(db, path, clock, baseline):
                 continue
             db.execute(f"""CREATE TRIGGER protect_{table}_{op} BEFORE {op} ON {table}
             BEGIN SELECT RAISE(ABORT,'immutable history'); END""")
-    validate_schema(db)
-    db.execute("PRAGMA user_version=2")

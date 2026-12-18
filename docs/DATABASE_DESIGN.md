@@ -2,7 +2,7 @@
 
 [Application source](../backend/market.py) · [Lifecycle](SOFTWARE_REQUIREMENTS.md#booking-lifecycle) · [Tests](TESTING_STRATEGY.md)
 
-## SQLite schema version 2
+## SQLite schema version 3
 
 The local database is `market.sqlite3`. First startup applies the baseline and visit migrations. Subsequent starts verify the schema and reconcile due bookings. Each station represents one reservable resource. Use fictional data.
 
@@ -41,8 +41,9 @@ A writer takes the SQLite lock before reading the injected clock. Startup and li
 1. Stop other workers before upgrading. Keep the database and adjacent backups private. The [runner](../backend/app/repo/migrations.py) reads PRAGMA user_version under BEGIN IMMEDIATE. Unsupported versions, failed integrity checks and unsupported booking states stop startup.
 2. For existing recognized older databases, the SQLite backup API creates a restricted sibling file named like `market.sqlite3.<timestamp>.<random>.bak`. A temporary in-memory restore must pass integrity and foreign key checks and match the source SQL dump. Keep the backup until the upgrade has been verified.
 3. Version zero runs the additive baseline repairs, including the legacy system-account collision safeguard. Version one proceeds directly to [0002](../backend/app/repo/0002_visits.sql). SQLite renames both hour columns in place, preserving foreign keys, IDs, frozen estimates and snapshot values. Each prior booking receives one baseline event without synthetic visit times or new alerts.
-4. Both steps share a single transaction. Validate the schema and integrity before committing version two. Failure rolls back schema and data together. Restarting version two skips seeding and backfill. First application startup after migration can legitimately expire overdue rows in a separate transaction.
-5. For recovery, stop writers, preserve the failed database and any WAL/SHM files, and restore the verified backup to a **clean path** with compatible application code. Run PRAGMA integrity_check and foreign_key_check, compare IDs, counts, quotes and inbox flags and rehearse startup on a copy. Reconcile any post-upgrade writes before switching. Never point Phase 1 SQL at version two.
+4. [Version three](../backend/app/repo/0003_integrity.sql) adds guards in place. An existing version two database skips the baseline and visit migrations. Confirmed and Active reservations on one station and IST day must have disjoint scheduled intervals. Adjacent hours are legal. The service also checks cross-day buffers, actual release time and overdue occupancy. New events must match their source state and participant identity. Notification inserts must match the linked event's booking.
+5. All pending steps run in one transaction. An existing reservation collision aborts the upgrade for manual review, preserving both bookings. Failure rolls back schema, data and version together. Restarting at version three validates the required objects and skips seeding and backfill. Startup reconciles overdue bookings separately after a successful migration.
+6. For recovery, stop writers, preserve the failed database and any WAL/SHM files, and restore the verified backup to a **clean path** with compatible application code. Run PRAGMA integrity_check and foreign_key_check, compare IDs, counts, quotes and inbox flags and rehearse startup on a copy. Reconcile any post-upgrade writes before switching. Never point Phase 1 SQL at version two or later.
 
 ## Phase 3 — Proposed PostgreSQL and PostGIS migration
 

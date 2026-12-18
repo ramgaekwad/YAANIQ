@@ -1,16 +1,16 @@
 """SQLite repository layer for users, sessions, stations, schedules, bookings, and notifications."""
 
 from contextlib import contextmanager
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 import sqlite3
 
 from fastapi import HTTPException
 
-from ..core.clock import Clock, system_clock
+from ..core.clock import Clock, read_clock, system_clock
 from ..core.config import DEMO_HOST_NAME, SEED
 from ..core.security import hash_password, new_session_token
-from ..services.booking_rules import overlaps, slot_instants
+from ..services.booking_rules import slot_instants
 from . import lifecycle, migrations
 
 SCHEMA = """
@@ -233,7 +233,7 @@ class MarketRepo:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA recursive_triggers=ON")
             db.execute("BEGIN IMMEDIATE")
-            now = clock()
+            now = read_clock(clock)
             self.expire_due(db, now)
             lifecycle.reconcile_occupancy(db, now)
             db.execute("SAVEPOINT yaaniq_op")
@@ -292,57 +292,6 @@ class MarketRepo:
                 lifecycle.transition(db, now, row["id"], "expire")
                 expired_count += 1
         return expired_count
-
-    def get_station_day_window(
-        self, db: sqlite3.Connection, station: sqlite3.Row, chosen_date: date
-    ) -> tuple[int, int, bool, bool]:
-        """Return (opens, closes, closed_for_day, is_blackout) for a station on a date."""
-        weekday = chosen_date.weekday()
-        sched = db.execute(
-            "SELECT opens, closes, closed FROM station_schedules WHERE station_id=? AND weekday=?",
-            (station["id"], weekday),
-        ).fetchone()
-        opens = sched["opens"] if sched else station["opens"]
-        closes = sched["closes"] if sched else station["closes"]
-        closed_for_day = bool(sched["closed"]) if sched else False
-        blackout = db.execute(
-            "SELECT 1 FROM station_blackouts WHERE station_id=? AND day=?",
-            (station["id"], chosen_date.isoformat()),
-        ).fetchone()
-        return opens, closes, closed_for_day, blackout is not None
-
-    def displace(self, db, now, station, day, start, end, key):
-        for req in self.list_neighbor_requests(db, station["id"], day, key):
-            if overlaps(
-                req["start_hour"],
-                req["end_hour"],
-                start,
-                end,
-                station["buffer_minutes"],
-                a_day=req["day"],
-                b_day=day,
-            ):
-                lifecycle.transition(db, now, req["id"], "decline", kind="displaced")
-
-    def list_neighbor_requests(
-        self,
-        db: sqlite3.Connection,
-        station_id: int,
-        day: str,
-        exclude_booking_id: int,
-    ) -> list[sqlite3.Row]:
-        """Return pending Requested bookings on day ± 1 for conflict auto-decline."""
-        chosen = date.fromisoformat(day)
-        days = (
-            (chosen - timedelta(days=1)).isoformat(),
-            day,
-            (chosen + timedelta(days=1)).isoformat(),
-        )
-        return db.execute(
-            """SELECT id, driver, day, start_hour, end_hour FROM bookings
-               WHERE station=? AND day IN (?, ?, ?) AND status='Requested' AND id!=?""",
-            (station_id, *days, exclude_booking_id),
-        ).fetchall()
 
     def add_notification(
         self,

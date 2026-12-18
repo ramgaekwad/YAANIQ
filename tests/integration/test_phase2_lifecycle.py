@@ -46,7 +46,7 @@ def test_fresh(tmp_path):
     for _ in range(2):
         repo.init_schema(lambda: T)
     with repo.connect() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == migrations.VERSION
         assert db.execute("SELECT count(*) FROM stations").fetchone()[0] == 8
         assert not db.execute("SELECT * FROM booking_events").fetchall()
         migrations.check(db)
@@ -310,3 +310,165 @@ def test_clock_regression_rolls_back_closure(repo):
             db.execute("SELECT status FROM bookings WHERE id=1").fetchone()[0]
             == "Active"
         )
+
+
+def test_upgrade_v2_with_open_visit(tmp_path):
+    repo = legacy(tmp_path, 1)
+    with repo.connect(write=True) as db:
+        migrations.install_visits(db, T)
+        db.execute("PRAGMA user_version=2")
+    act(repo, "start", verified=True)
+    for _ in range(2):
+        repo.init_schema(lambda: T)
+    (backup,) = tmp_path.glob("*.bak")
+    with closing(sqlite3.connect(backup)) as old, repo.connect() as db:
+        assert old.execute("PRAGMA user_version").fetchone()[0] == 2
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        for table in (
+            "booking_events",
+            "charging_sessions",
+            "session_history",
+            "notifications",
+        ):
+            query = f"SELECT * FROM {table} ORDER BY id"
+            assert old.execute(query).fetchall() == list(map(tuple, db.execute(query)))
+    assert act(repo, "complete", at=T + timedelta(minutes=1)) == "Completed"
+
+
+def test_conflicting_legacy_copy_rolls_back_all_versions(tmp_path):
+    repo = legacy(tmp_path)
+    with repo.connect(write=True) as db:
+        db.execute("UPDATE bookings SET start=11 WHERE id=2")
+    with pytest.raises(ValueError, match="Overlapping"):
+        repo.init_schema(lambda: T)
+    with repo.connect() as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 0
+        assert db.execute("SELECT start FROM bookings WHERE id=2").fetchone()[0] == 11
+        assert not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='reserved_hours'"
+        ).fetchone()
+
+
+def test_database_reservation_and_event_guards(repo):
+    with repo.connect(write=True) as db:
+        insert = """INSERT INTO bookings(driver,station,day,start_hour,end_hour,amount,status)
+                    VALUES(20,20,?,11,12,60,'Confirmed')"""
+        with pytest.raises(sqlite3.IntegrityError, match="overlapping"):
+            db.execute(insert, ("2026-12-18",))
+        db.execute(insert, ("2026-12-19",))
+        with pytest.raises(sqlite3.IntegrityError, match="origin"):
+            lifecycle.record(
+                db, T, 1, "cancelled", "Confirmed", "Cancelled", "driver", 21
+            )
+        with pytest.raises(sqlite3.IntegrityError, match="mismatch"):
+            db.execute("""INSERT INTO notifications(user_id,booking_id,event_id,message,created_at)
+                SELECT 20,2,id,'bad','now' FROM booking_events WHERE booking_id=1""")
+
+
+def test_concurrent_rejected_sweeps(repo):
+    barrier = Barrier(2)
+
+    def sweep(_):
+        barrier.wait(timeout=10)
+        with pytest.raises(HTTPException) as exc:
+            act(repo, "cancel", at=T + timedelta(hours=2))
+        return exc.value.status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert list(pool.map(sweep, range(2))) == [409, 409]
+    with repo.connect() as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM booking_events WHERE kind='unused'"
+            ).fetchone()[0]
+            == 1
+        )
+        assert (
+            db.execute(
+                "SELECT count(*) FROM notifications WHERE event_id IS NOT NULL"
+            ).fetchone()[0]
+            == 2
+        )
+
+
+def test_clock_normalization_and_rollback(repo):
+    from datetime import timezone
+
+    with pytest.raises(ValueError, match="timezone-aware"):
+        with repo.connect_with_expiry(lambda: T.replace(tzinfo=None)):
+            pytest.fail("naive clock accepted")
+    with pytest.raises(RuntimeError):
+        with repo.connect_with_expiry(
+            lambda: (T + timedelta(hours=2)).astimezone(timezone.utc)
+        ) as (db, now):
+            assert now.hour == 12 and now.tzinfo == IST
+            assert (
+                db.execute("SELECT status FROM bookings WHERE id=1").fetchone()[0]
+                == "Expired"
+            )
+            raise RuntimeError("unexpected failure")
+    with repo.connect() as db:
+        assert (
+            db.execute("SELECT status FROM bookings WHERE id=1").fetchone()[0]
+            == "Confirmed"
+        )
+        assert not db.execute(
+            "SELECT 1 FROM booking_events WHERE kind='unused'"
+        ).fetchone()
+
+
+def test_internal_approval_rechecks_schedule_and_displaces(repo):
+    with repo.connect(write=True) as db:
+        db.execute("""INSERT INTO bookings(driver,station,day,start_hour,end_hour,amount,status)
+            VALUES (20,20,'2026-12-21',10,12,120,'Requested'),
+                   (20,20,'2026-12-21',11,12,60,'Requested')""")
+    with pytest.raises(HTTPException) as error:
+        act(repo, "accept", key=3)
+    assert error.value.status_code == 409
+    with repo.connect(write=True) as db:
+        db.execute("DELETE FROM station_blackouts WHERE station_id=20")
+        db.execute("""CREATE TRIGGER reject_displacement BEFORE INSERT ON booking_events
+             WHEN NEW.kind='displaced' BEGIN SELECT RAISE(ABORT,'fault'); END""")
+    with pytest.raises(sqlite3.IntegrityError, match="fault"):
+        act(repo, "accept", key=3)
+    with repo.connect(write=True) as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM bookings WHERE status='Requested'"
+            ).fetchone()[0]
+            == 2
+        )
+        assert not db.execute(
+            "SELECT 1 FROM booking_events WHERE booking_id>=3"
+        ).fetchone()
+        db.execute("DROP TRIGGER reject_displacement")
+    assert act(repo, "accept", key=3) == "Confirmed"
+    with repo.connect() as db:
+        assert (
+            db.execute("SELECT status FROM bookings WHERE id=4").fetchone()[0]
+            == "Declined"
+        )
+
+
+def test_completion_interrupt_race(repo):
+    act(repo, "start", verified=True)
+    barrier = Barrier(2)
+
+    def close(action):
+        barrier.wait(timeout=10)
+        try:
+            if action == "complete":
+                return act(repo, action)
+            return act(
+                repo, action, None, operator="ops", case="case", reason="abandoned"
+            )
+        except HTTPException as exc:
+            return exc.status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(close, ("complete", "interrupt")))
+    with repo.connect() as db:
+        outcome = db.execute("SELECT outcome FROM charging_sessions").fetchone()[0]
+        assert outcome in ("Completed", "Interrupted")
+        assert set(results) == {409, outcome}
+        assert db.execute("SELECT count(*) FROM session_history").fetchone()[0] == 2
