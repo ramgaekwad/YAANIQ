@@ -22,6 +22,8 @@ from ..core.security import (
     verify_password,
 )
 from ..repo.market_repo import MarketRepo
+from ..repo import lifecycle
+from ..repo.receipts import Receipt
 from ..services.booking_rules import next_status, overlaps, quote, valid_window
 
 
@@ -94,7 +96,10 @@ def _require_user(
 
 def _parse_iso_day(day: str) -> date:
     try:
-        return date.fromisoformat(day)
+        parsed = date.fromisoformat(day)
+        if parsed.isoformat() != day:
+            raise ValueError
+        return parsed
     except ValueError:
         raise HTTPException(422, "Invalid date.") from None
 
@@ -253,9 +258,15 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 ).fetchall():
                     blackouts_by_station[row["station_id"]].append(row["day"])
 
+            overdue = {
+                r[0]
+                for r in db.execute("""SELECT b.station FROM bookings b JOIN booking_events e ON e.booking_id=b.id
+                WHERE b.status='Active' AND e.kind='overdue'""")
+            }
             stations = []
             for row in station_rows:
                 item = dict(row)
+                item["unavailable"] = row["id"] in overdue
                 item["schedule"] = schedules_by_station[row["id"]]
                 item["blackouts"] = blackouts_by_station[row["id"]]
                 stations.append(item)
@@ -267,7 +278,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     map(
                         dict,
                         db.execute(
-                            """SELECT b.id, b.driver, b.station, b.day, b.start, b.end, b.amount, b.status,
+                            """SELECT b.id, b.driver, b.station, b.day, b.start_hour AS start, b.end_hour AS end, b.amount, b.status,
                                       COALESCE(b.snap_title, s.title) AS title,
                                       COALESCE(b.snap_area, s.area) AS area,
                                       b.snap_plug AS plug,
@@ -301,10 +312,10 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 map(
                     dict,
                     db.execute(
-                        """SELECT b.station, b.day, b.start, b.end, s.buffer_minutes
+                        """SELECT b.station, b.day, b.start_hour AS start, b.end_hour AS end, s.buffer_minutes
                            FROM bookings b
                            JOIN stations s ON b.station = s.id
-                           WHERE b.status='Confirmed' AND b.day>=? AND s.archived=0""",
+                           WHERE (b.status='Active' OR (b.status IN ('Confirmed','Completed','Interrupted') AND b.day>=?)) AND s.archived=0""",
                         (yesterday_iso,),
                     ).fetchall(),
                 )
@@ -401,7 +412,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 ).fetchall()
             }
             live = db.execute(
-                """SELECT id, day, start, end, status FROM bookings
+                """SELECT id, day, start_hour AS start, end_hour AS end, status FROM bookings
                    WHERE station=? AND status IN ('Requested', 'Confirmed', 'Active')""",
                 (key,),
             ).fetchall()
@@ -469,7 +480,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 e.weekday: (e.opens, e.closes, e.closed) for e in data.days
             }
             live = db.execute(
-                """SELECT id, day, start, end, status FROM bookings
+                """SELECT id, day, start_hour AS start, end_hour AS end, status FROM bookings
                    WHERE station=? AND status IN ('Requested', 'Confirmed', 'Active')""",
                 (key,),
             ).fetchall()
@@ -558,27 +569,17 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             # G3: Pausing keeps Confirmed bookings and auto-declines pending Requested bookings.
             if action == "pause":
                 pending = db.execute(
-                    """SELECT b.id, b.driver, b.day, b.start, b.end,
+                    """SELECT b.id, b.driver, b.day, b.start_hour AS start, b.end_hour AS end,
                               COALESCE(b.snap_title, s.title) AS title
                        FROM bookings b
                        JOIN stations s ON b.station = s.id
                        WHERE b.station=? AND b.status='Requested'""",
                     (key,),
                 ).fetchall()
-                if pending:
-                    db.execute(
-                        "UPDATE bookings SET status='Declined' WHERE station=? AND status='Requested'",
-                        (key,),
+                for req in pending:
+                    lifecycle.transition(
+                        db, now, req["id"], "decline", uid, kind="paused"
                     )
-                    now_iso = now.isoformat()
-                    for req in pending:
-                        repo.add_notification(
-                            db,
-                            req["driver"],
-                            f"Booking #{req['id']} at {req['title']} ({req['day']} {req['start']:02d}:00–{req['end']:02d}:00 IST) was declined because the host paused the listing.",
-                            now_iso,
-                            booking_id=req["id"],
-                        )
         return {}
 
     @router.post("/api/bookings", status_code=201)
@@ -586,6 +587,15 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
         chosen = _parse_iso_day(data.day)
         with repo.connect_with_expiry(clock) as (db, now):
             uid = _require_user(repo, db, request, now)
+            receipt = Receipt(
+                db,
+                uid,
+                "reserve",
+                request.headers.get("Idempotency-Key"),
+                data.model_dump_json(),
+            )
+            if receipt.result:
+                return receipt.result
             station = db.execute(
                 "SELECT * FROM stations WHERE id=? AND archived=0",
                 (data.station,),
@@ -608,8 +618,14 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 is_blackout=is_blackout,
             )
 
-            if repo.find_confirmed_conflict(
-                db, station["id"], data.day, data.start, end, station["buffer_minutes"]
+            if lifecycle.conflict(
+                db,
+                station["id"],
+                station["buffer_minutes"],
+                now,
+                data.day,
+                data.start,
+                end,
             ):
                 raise HTTPException(
                     409, "That slot is already booked. Choose another time."
@@ -620,7 +636,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             try:
                 key = db.execute(
                     """INSERT INTO bookings
-                       (driver, station, day, start, end, amount, status,
+                       (driver, station, day, start_hour, end_hour, amount, status,
                         snap_title, snap_area, snap_plug, snap_kw, snap_price)
                        VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                     (
@@ -641,6 +657,18 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             except sqlite3.IntegrityError:
                 raise HTTPException(409, "Booking already requested.") from None
 
+            event = lifecycle.record(
+                db,
+                now,
+                key,
+                "requested" if status == "Requested" else "instant_confirmed",
+                None,
+                status,
+                "driver",
+                uid,
+            )
+            if status == "Confirmed":
+                repo.displace(db, now, station, data.day, data.start, end, key)
             if status == "Requested" and station["owner"] is not None:
                 repo.add_notification(
                     db,
@@ -648,6 +676,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     f"New booking request #{key} for {station['title']} on {data.day} ({data.start:02d}:00–{end:02d}:00 IST, est. ₹{amount}).",
                     now.isoformat(),
                     booking_id=key,
+                    event_id=event,
                 )
             elif status == "Confirmed":
                 repo.add_notification(
@@ -656,7 +685,9 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     f"Booking #{key} confirmed at {station['title']} on {data.day} ({data.start:02d}:00–{end:02d}:00 IST, est. ₹{amount}).",
                     now.isoformat(),
                     booking_id=key,
+                    event_id=event,
                 )
+            receipt.save(key, status)
             return {"id": key, "status": status}
 
     @router.post("/api/bookings/{key}/{action}")
@@ -665,7 +696,10 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     ):
         with repo.connect_with_expiry(clock) as (db, now):
             uid = _require_user(repo, db, request, now)
-            booking = db.execute("SELECT * FROM bookings WHERE id=?", (key,)).fetchone()
+            booking = db.execute(
+                "SELECT *,start_hour AS start,end_hour AS end FROM bookings WHERE id=?",
+                (key,),
+            ).fetchone()
             if not booking:
                 raise HTTPException(404, "Unknown booking.")
             station = db.execute(
@@ -676,9 +710,12 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             ):
                 raise HTTPException(403, "Access denied.")
 
-            target_status = next_status(booking["status"], action)
-            title = booking["snap_title"] or station["title"]
-
+            receipt = Receipt(
+                db, uid, action, request.headers.get("Idempotency-Key"), str(key)
+            )
+            if receipt.result:
+                return receipt.result
+            next_status(booking["status"], action)
             if action == "accept":
                 if station["archived"]:
                     raise HTTPException(409, "Listing unavailable.")
@@ -697,82 +734,24 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     closed_for_day=closed_for_day,
                     is_blackout=is_blackout,
                 )
-                if repo.find_confirmed_conflict(
+            target_status = lifecycle.transition(db, now, key, action, uid)
+            if action == "accept":
+                repo.displace(
                     db,
-                    station["id"],
+                    now,
+                    station,
                     booking["day"],
                     booking["start"],
                     booking["end"],
-                    station["buffer_minutes"],
-                    exclude_booking_id=key,
-                ):
-                    raise HTTPException(
-                        409, "That slot is already booked. Choose another time."
-                    )
-
-                competing = repo.list_neighbor_requests(
-                    db, station["id"], booking["day"], key
+                    key,
                 )
-                for req in competing:
-                    if overlaps(
-                        req["start"],
-                        req["end"],
-                        booking["start"],
-                        booking["end"],
-                        buffer_minutes=station["buffer_minutes"],
-                        a_day=req["day"],
-                        b_day=booking["day"],
-                    ):
-                        db.execute(
-                            "UPDATE bookings SET status='Declined' WHERE id=?",
-                            (req["id"],),
-                        )
-                        repo.add_notification(
-                            db,
-                            req["driver"],
-                            f"Booking #{req['id']} at {title} ({req['day']} {req['start']:02d}:00–{req['end']:02d}:00 IST) was declined because another booking was confirmed.",
-                            now.isoformat(),
-                            booking_id=req["id"],
-                        )
-
-            db.execute("UPDATE bookings SET status=? WHERE id=?", (target_status, key))
-
-            if action == "accept":
-                repo.add_notification(
-                    db,
-                    booking["driver"],
-                    f"Booking #{key} at {title} ({booking['day']} {booking['start']:02d}:00–{booking['end']:02d}:00 IST) was accepted.",
-                    now.isoformat(),
-                    booking_id=key,
-                )
-            elif action == "decline":
-                repo.add_notification(
-                    db,
-                    booking["driver"],
-                    f"Booking #{key} at {title} ({booking['day']} {booking['start']:02d}:00–{booking['end']:02d}:00 IST) was declined.",
-                    now.isoformat(),
-                    booking_id=key,
-                )
-            elif action == "cancel":
-                recipient = (
-                    station["owner"] if uid == booking["driver"] else booking["driver"]
-                )
-                if recipient is not None:
-                    actor = "driver" if uid == booking["driver"] else "host"
-                    repo.add_notification(
-                        db,
-                        recipient,
-                        f"Booking #{key} at {title} ({booking['day']} {booking['start']:02d}:00–{booking['end']:02d}:00 IST) was cancelled by the {actor}.",
-                        now.isoformat(),
-                        booking_id=key,
-                    )
-
+            receipt.save(key, target_status)
             return {"status": target_status}
 
     @router.get("/api/notifications")
     def list_notifications(request: Request):
-        with repo.connect() as db:
-            uid = _require_user(repo, db, request, clock())
+        with repo.connect_with_expiry(clock) as (db, now):
+            uid = _require_user(repo, db, request, now)
             rows = db.execute(
                 """SELECT id, booking_id, message, created_at, read_at
                    FROM notifications

@@ -6,13 +6,20 @@ from fastapi import HTTPException
 
 from ..core.config import IST
 
-TERMINAL_STATUSES = frozenset({"Declined", "Cancelled", "Expired", "Completed"})
+TERMINAL_STATUSES = frozenset(
+    {"Declined", "Cancelled", "Expired", "Completed", "Interrupted"}
+)
 
 # (current_status, action) -> next_status
 TRANSITIONS: dict[tuple[str, str], str] = {
     ("Requested", "accept"): "Confirmed",
     ("Requested", "decline"): "Declined",
     ("Requested", "cancel"): "Cancelled",
+    ("Requested", "expire"): "Expired",
+    ("Confirmed", "expire"): "Expired",
+    ("Confirmed", "start"): "Active",
+    ("Active", "complete"): "Completed",
+    ("Active", "interrupt"): "Interrupted",
     ("Confirmed", "cancel"): "Cancelled",
 }
 

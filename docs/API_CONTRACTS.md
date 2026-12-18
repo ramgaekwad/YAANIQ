@@ -54,10 +54,20 @@ Marketplace errors use FastAPI's `detail` field. Successful bookings never depen
 | G1 | A system account `demo_host` (`is_system=1`, login disabled, username reserved) owns the 5 seeded home chargers while keeping instant confirmation (`instant=1`). Upgrades do not transfer ownership to any pre-existing non-system `demo_host` user. Public stations have `owner=NULL` and remain view-only. |
 | G2 | `422` is returned for malformed or static validation failures (`closes <= opens`, invalid ISO dates, invalid `hours` or `buffer_minutes`, incomplete 7-day schedules). `409` is returned for time/state conflicts (outside opening/weekday hours, blackout day, slot already taken including cross-midnight buffers, start hour already passed, stale status, incompatible station/schedule edits with live bookings, or archiving with live bookings). |
 | G3 | Pausing a listing keeps `Confirmed` bookings intact and auto-declines pending `Requested` bookings in the same transaction, notifying affected drivers. |
-| G4 | SQLite booking columns remain `start`/`end` in Phase 1 and will rename to `start_hour`/`end_hour` in the Phase 2 migration (`0002_visits.sql`). |
+| G4 | Migration 0002 uses `start_hour` and `end_hour`. HTTP representations retain `start` and `end`. |
 | G5 | Session tokens are stored hashed (SHA-256) in `sessions.token`; cookies use `HttpOnly`, `SameSite=Strict`, and `Secure` when `YAANIQ_COOKIE_SECURE=true`. |
-| G6 | Cancellation is allowed for `Requested` and `Confirmed` bookings in Phase 1; Phase 2 will disallow cancellation once `Active`. |
+| G6 | Either participant may cancel Requested or Confirmed before start. During the confirmed interval only the blocked driver may cancel. Active and terminal bookings reject cancellation. |
 | G7 | `POST /api/logout` remains at `/api/logout` for compatibility. `POST /api/notifications/read-all` marks all unread notifications for the signed-in user as read. |
+
+## YAANIQ-201 and YAANIQ-202 — implemented booking contract
+
+Keep the existing request and response bodies. Booking creation and accept, decline and cancel accept an optional `Idempotency-Key` UUID. A successful command records its result atomically, scoped to the authenticated account and action. Repeating the same key and validated payload or target returns the original status code and body. Read the market for current state. Reusing the key with a different target or payload returns 409. Invalid keys return 422. Rejected commands do not reserve a key. Without a key the existing state and uniqueness checks apply.
+
+Booking times use IST and canonical YYYY-MM-DD dates. At the exact start a pending request expires. At the exact end an unused confirmation expires. Startup, market refresh, notification listing and booking or listing lifecycle operations reconcile due rows. Expiry events and alerts survive a subsequently rejected HTTP action. No background timer runs. After sign-in, stale or illegal actions return 409, unrelated users receive 403 and missing bookings return 404. Existing errors retain their detail field.
+
+Market busy slots include active and reserved post-visit intervals. Stations gain a boolean `unavailable` for an overdue open session. The server enforces turnaround through the later of actual and scheduled end, blocks new confirmations while overdue and alerts affected participants once. A blocked confirmed driver can use the existing cancel path until the obstruction clears or the window ends. Cancellations notify both participants.
+
+See the [state matrix](PHASE_2_IMPLEMENTATION_PLAN.md#booking-contract-and-permissions). Verified start, host completion and operator interruption are internal transaction functions only. No HTTP caller can supply verification, override state or read audit tables. No code issuance, visit UI or support login ships with these tickets.
 
 ## Phase 2 — Proposed visit endpoints
 

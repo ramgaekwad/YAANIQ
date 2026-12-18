@@ -1,5 +1,7 @@
 """Phase 1 release journeys, using real forms, sessions, and HTTP requests."""
 
+import sys
+
 from playwright.sync_api import expect
 import pytest
 
@@ -52,14 +54,19 @@ class User:
     def fill(self, name, text):
         target = self.reach(f'[name="{name}"]')
         if self.keyboard:
-            self.page.keyboard.press("Control+a")
+            self.page.keyboard.press("ControlOrMeta+a")
             self.page.keyboard.type(text)
         else:
             target.fill(text)
 
     def select(self, name, index):
         target = self.reach(f'[name="{name}"]')
-        if self.keyboard:
+        if self.keyboard and sys.platform == "darwin":
+            # macOS opens a native picker on ArrowDown. Use keyboard type-ahead.
+            if target.evaluate("s => s.selectedIndex") != index:
+                label = target.locator("option").nth(index).inner_text()
+                self.page.keyboard.type(label.split()[0])
+        elif self.keyboard:
             self.page.keyboard.press("Home")
             for _ in range(index):
                 self.page.keyboard.press("ArrowDown")

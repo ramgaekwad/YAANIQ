@@ -22,7 +22,9 @@ def create_market_app(
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        repo.init_schema()
+        repo.init_schema(clock)
+        with repo.connect_with_expiry(clock):
+            pass
         yield
 
     api = FastAPI(title="YAANIQ Charging", lifespan=lifespan)

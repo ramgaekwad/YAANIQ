@@ -33,10 +33,14 @@ The server calculates the estimate as listed INR per hour multiplied by reserved
 | New | Reserve a seeded home | Confirmed | 1 |
 | Requested | Host accepts | Confirmed | 1 |
 | Requested | Host declines or accepts a competing request | Declined | 1 |
-| Requested or Confirmed | Participant cancels | Cancelled | 1 |
-| Requested or Confirmed | Start passes without approval or confirmed window ends | Expired | 1 (on access) |
+| Requested or Confirmed | Participant cancels before start | Cancelled | 1 |
+| Requested or Confirmed | Start arrives without approval or unused confirmed window ends | Expired | 1 (on access) |
 | Confirmed | Host verifies arrival | Active | 2 |
+| Confirmed | Driver cancels while blocked during the reserved interval | Cancelled | 2 |
 | Active | Host ends simulated visit | Completed | 2 |
+| Active | Audited operator resolves interruption with case and reason | Interrupted | 2 |
+
+All other edges are forbidden. Declined, Cancelled, Expired, Completed and Interrupted are terminal. YAANIQ-201/202 implement the internal lifecycle. Visit HTTP actions remain future work.
 
 In Phase 2, reject cancellation after check-in. A late active visit must block a second start on the same unit. Arrival codes serve only to verify a visit. A cancelled visit triggers no financial action.
 

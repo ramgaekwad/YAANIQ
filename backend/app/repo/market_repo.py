@@ -7,10 +7,11 @@ import sqlite3
 
 from fastapi import HTTPException
 
-from ..core.clock import Clock
+from ..core.clock import Clock, system_clock
 from ..core.config import DEMO_HOST_NAME, SEED
 from ..core.security import hash_password, new_session_token
 from ..services.booking_rules import overlaps, slot_instants
+from . import lifecycle, migrations
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users(
@@ -140,7 +141,7 @@ def _ensure_column_migrations(db: sqlite3.Connection) -> None:
             db.execute(ddl)
 
 
-def _ensure_demo_host_and_seed(db: sqlite3.Connection) -> None:
+def _ensure_demo_host_and_seed(db: sqlite3.Connection, repair_legacy: bool) -> None:
     """Seed the system demo_host account (G1), the 8 Pune fixtures, and default weekly schedules.
 
     0D: If a non-system user already registered the name `demo_host` in a legacy DB,
@@ -170,7 +171,14 @@ def _ensure_demo_host_and_seed(db: sqlite3.Connection) -> None:
                VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (idx, owner, title, area, plug, kw, price, kind, opens, closes, instant),
         )
-        if kind == "Home":
+        if (
+            repair_legacy
+            and kind == "Home"
+            and db.execute("SELECT title FROM stations WHERE id=?", (idx,)).fetchone()[
+                0
+            ]
+            == title
+        ):
             if demo_uid is not None:
                 db.execute(
                     """UPDATE stations
@@ -210,6 +218,7 @@ class MarketRepo:
         try:
             with db:
                 db.execute("PRAGMA foreign_keys=ON")
+                db.execute("PRAGMA recursive_triggers=ON")
                 db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
                 yield db
         finally:
@@ -222,9 +231,11 @@ class MarketRepo:
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys=ON")
+            db.execute("PRAGMA recursive_triggers=ON")
             db.execute("BEGIN IMMEDIATE")
             now = clock()
             self.expire_due(db, now)
+            lifecycle.reconcile_occupancy(db, now)
             db.execute("SAVEPOINT yaaniq_op")
             try:
                 yield db, now
@@ -242,11 +253,17 @@ class MarketRepo:
         finally:
             db.close()
 
-    def init_schema(self) -> None:
-        with self.connect(write=True) as db:
-            db.executescript(SCHEMA)
+    def init_schema(self, clock=system_clock):
+        def baseline(db):
+            migrations.statements(db, SCHEMA)
+            repair_legacy = "instant" not in {
+                r["name"] for r in db.execute("PRAGMA table_info(stations)")
+            }
             _ensure_column_migrations(db)
-            _ensure_demo_host_and_seed(db)
+            _ensure_demo_host_and_seed(db, repair_legacy)
+
+        with self.connect(write=True) as db:
+            migrations.upgrade(db, self.db_path, clock, baseline)
 
     def get_session_user_id(
         self, db: sqlite3.Connection, token_digest: str | None, now: datetime
@@ -263,34 +280,17 @@ class MarketRepo:
         """Expire due Requested (start <= now) and Confirmed (end <= now) bookings."""
         today_iso = now.date().isoformat()
         candidates = db.execute(
-            """SELECT b.id, b.driver, b.station, b.day, b.start, b.end, b.status,
-                      COALESCE(b.snap_title, s.title) AS title, s.owner
+            """SELECT b.id,b.day,b.start_hour,b.end_hour,b.status
                FROM bookings b
-               JOIN stations s ON b.station = s.id
                WHERE b.status IN ('Requested', 'Confirmed') AND b.day <= ?""",
             (today_iso,),
         ).fetchall()
         expired_count = 0
-        now_iso = now.isoformat()
         for row in candidates:
-            start_dt, end_dt = slot_instants(row["day"], row["start"], row["end"])
-            if row["status"] == "Requested" and now >= start_dt:
-                reason = "start time passed without approval"
-            elif row["status"] == "Confirmed" and now >= end_dt:
-                reason = "scheduled window ended without activation"
-            else:
-                continue
-            db.execute("UPDATE bookings SET status='Expired' WHERE id=?", (row["id"],))
-            expired_count += 1
-            msg = (
-                f"Booking #{row['id']} at {row['title']} "
-                f"({row['day']} {row['start']:02d}:00–{row['end']:02d}:00 IST) expired ({reason})."
-            )
-            self.add_notification(db, row["driver"], msg, now_iso, booking_id=row["id"])
-            if row["owner"] is not None and row["owner"] != row["driver"]:
-                self.add_notification(
-                    db, row["owner"], msg, now_iso, booking_id=row["id"]
-                )
+            start, end = slot_instants(row["day"], row["start_hour"], row["end_hour"])
+            if now >= (start if row["status"] == "Requested" else end):
+                lifecycle.transition(db, now, row["id"], "expire")
+                expired_count += 1
         return expired_count
 
     def get_station_day_window(
@@ -311,42 +311,18 @@ class MarketRepo:
         ).fetchone()
         return opens, closes, closed_for_day, blackout is not None
 
-    def find_confirmed_conflict(
-        self,
-        db: sqlite3.Connection,
-        station_id: int,
-        day: str,
-        start: int,
-        end: int,
-        buffer_minutes: int,
-        *,
-        exclude_booking_id: int | None = None,
-    ) -> bool:
-        """Check whether [day, start..end) collides with any Confirmed booking across neighboring days."""
-        chosen = date.fromisoformat(day)
-        days = (
-            (chosen - timedelta(days=1)).isoformat(),
-            day,
-            (chosen + timedelta(days=1)).isoformat(),
-        )
-        rows = db.execute(
-            """SELECT id, day, start, end FROM bookings
-               WHERE station=? AND day IN (?, ?, ?) AND status='Confirmed'""",
-            (station_id, *days),
-        ).fetchall()
-        return any(
-            row["id"] != exclude_booking_id
-            and overlaps(
-                row["start"],
-                row["end"],
+    def displace(self, db, now, station, day, start, end, key):
+        for req in self.list_neighbor_requests(db, station["id"], day, key):
+            if overlaps(
+                req["start_hour"],
+                req["end_hour"],
                 start,
                 end,
-                buffer_minutes=buffer_minutes,
-                a_day=row["day"],
+                station["buffer_minutes"],
+                a_day=req["day"],
                 b_day=day,
-            )
-            for row in rows
-        )
+            ):
+                lifecycle.transition(db, now, req["id"], "decline", kind="displaced")
 
     def list_neighbor_requests(
         self,
@@ -363,7 +339,7 @@ class MarketRepo:
             (chosen + timedelta(days=1)).isoformat(),
         )
         return db.execute(
-            """SELECT id, driver, day, start, end FROM bookings
+            """SELECT id, driver, day, start_hour, end_hour FROM bookings
                WHERE station=? AND day IN (?, ?, ?) AND status='Requested' AND id!=?""",
             (station_id, *days, exclude_booking_id),
         ).fetchall()
@@ -374,10 +350,11 @@ class MarketRepo:
         user_id: int,
         message: str,
         created_at: str,
-        booking_id: int | None = None,
+        booking_id: int,
+        event_id: int,
     ) -> None:
         db.execute(
-            """INSERT INTO notifications(user_id, booking_id, message, created_at)
-               VALUES(?, ?, ?, ?)""",
-            (user_id, booking_id, message, created_at),
+            """INSERT INTO notifications(user_id, booking_id, message, created_at,event_id)
+               VALUES(?, ?, ?, ?,?)""",
+            (user_id, booking_id, message, created_at, event_id),
         )

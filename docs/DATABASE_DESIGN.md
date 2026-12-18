@@ -2,19 +2,19 @@
 
 [Application source](../backend/market.py) · [Lifecycle](SOFTWARE_REQUIREMENTS.md#booking-lifecycle) · [Tests](TESTING_STRATEGY.md)
 
-## Phase 1 — SQLite today
+## SQLite schema version 2
 
-The local database is `market.sqlite3`. Startup creates tables and inserts missing fixtures. Each station represents one reservable resource. Use fictional data.
+The local database is `market.sqlite3`. First startup applies the baseline and visit migrations. Subsequent starts verify the schema and reconcile due bookings. Each station represents one reservable resource. Use fictional data.
 
 | Table | Stored fields | Purpose |
 | --- | --- | --- |
-| users | id, name, salt, digest | Account identity and password verification |
+| users | id, name, salt, digest, is_system | Account identity and password verification |
 | sessions | token, uid, expires | SHA-256 token digest, user and absolute Unix expiry. Valid only while server time is below expiry |
 | stations | id, owner, title, area, plug, kw, price, kind, opens, closes, enabled, instant, buffer_minutes, archived | One listing with daily hours, area index and integer INR per hour |
-| bookings | id, driver, station, day, start, end, amount, status, snap_title, snap_area, snap_plug, snap_kw, snap_price | Reservation with original terms and whole-INR estimate |
+| bookings | id, driver, station, day, start_hour, end_hour, amount, status, snap_title, snap_area, snap_plug, snap_kw, snap_price | Reservation with original terms and whole-INR estimate |
 | station_schedules | station_id, weekday, opens, closes, closed, overridden | Weekly hours and inheritance |
 | station_blackouts | station_id, day | Dates unavailable for booking |
-| notifications | id, user_id, booking_id, message, created_at, read_at | Per-account inbox |
+| notifications | id, user_id, booking_id, message, created_at, read_at, event_id | Per-account inbox |
 
 The server sets `amount = price × hours`. It remains the original quote even if the parties agree otherwise privately. Never interpret this field as money received or owed. Keep UPI handles, financial credentials, transfer IDs, screenshots and payment states out of the product schema.
 
@@ -22,15 +22,27 @@ The server sets `amount = price × hours`. It remains the original quote even if
 
 A write starts with `BEGIN IMMEDIATE`. The server checks the same station across neighbouring IST dates. Hour 24 is midnight the next day. Compare half-open intervals with the station buffer added once to each end. Exact adjacency is allowed with zero buffer. An accepted request declines overlapping requests in the same transaction. A partial unique index guards duplicate live requests by the same driver, station, day and start. It cannot prevent all overlaps on its own.
 
-## Phase 2 — Proposed additions
+## YAANIQ-201 and YAANIQ-202 — lifecycle storage
 
-| Record | Planned contents | Invariant |
-| --- | --- | --- |
-| booking_events | booking, prior state, next state, actor, timestamp | Keep transitions auditable and exclude secrets |
-| checkin_codes | booking, digest, expiry, attempts, consumed time | One live code per booking |
-| charging_sessions | unique booking, started time, ended time, optional kWh and source | One visit per booking. Unmeasured energy remains null. |
+| Relation | Constraint and use |
+| --- | --- |
+| booking_events | Append-only ID, booking, kind, previous and next status, actor type, user or operator, case, reason, UTC microseconds and unique deduplication key. Baseline records only the state observed at upgrade. Overdue and blocked notices have no state edge. |
+| charging_sessions | Unique booking with matching station, one open row per station, no overlapping visits, immutable start and one end at or after start. Completed or Interrupted outcome, with reason required for interruption. |
+| session_history | Immutable ordered links between a session and its start, overdue and closure events. Composite keys require the same booking. Join events for timestamps. |
+| notifications | Legacy event links remain null. New deliveries are unique per event and recipient. Existing read flags remain intact. |
+| operation_receipts | Account, operation and UUID identify a successful booking command. Store normalized input or target, booking ID and result status to answer retries. |
 
-Keep login sessions separate from charging sessions. Derive a visit summary from the booking and charging session. Store new timestamps in UTC and display IST. Preserve existing INR units unless a reviewed migration explicitly converts them.
+Login sessions remain separate. Session times use UTC integer microseconds. Existing inbox timestamps retain their ISO format. No code or energy records are included. Internal visit functions require the caller to supply verified arrival or audited operator context. They have no public entry point yet.
+
+A writer takes the SQLite lock before reading the injected clock. Startup and lifecycle requests reconcile expiry and overdue alerts. A savepoint isolates the command, so HTTP rejection rolls back only its effects. Unexpected exceptions roll back the whole transaction. Approval, competing declines, events, receipts and inbox writes commit together. SQLite triggers enforce the state graph, require matching events and visits, freeze booking terms and reject history updates and deletes. Use repository connections with foreign keys and recursive triggers enabled. The audit log assumes trusted filesystem access.
+
+### Upgrade and recovery
+
+1. Stop other workers before upgrading. Keep the database and adjacent backups private. The [runner](../backend/app/repo/migrations.py) reads PRAGMA user_version under BEGIN IMMEDIATE. Unsupported versions, failed integrity checks and unsupported booking states stop startup.
+2. For existing recognized older databases, the SQLite backup API creates a restricted sibling file named like `market.sqlite3.<timestamp>.<random>.bak`. A temporary in-memory restore must pass integrity and foreign key checks and match the source SQL dump. Keep the backup until the upgrade has been verified.
+3. Version zero runs the additive baseline repairs, including the legacy system-account collision safeguard. Version one proceeds directly to [0002](../backend/app/repo/0002_visits.sql). SQLite renames both hour columns in place, preserving foreign keys, IDs, frozen estimates and snapshot values. Each prior booking receives one baseline event without synthetic visit times or new alerts.
+4. Both steps share a single transaction. Validate the schema and integrity before committing version two. Failure rolls back schema and data together. Restarting version two skips seeding and backfill. First application startup after migration can legitimately expire overdue rows in a separate transaction.
+5. For recovery, stop writers, preserve the failed database and any WAL/SHM files, and restore the verified backup to a **clean path** with compatible application code. Run PRAGMA integrity_check and foreign_key_check, compare IDs, counts, quotes and inbox flags and rehearse startup on a copy. Reconcile any post-upgrade writes before switching. Never point Phase 1 SQL at version two.
 
 ## Phase 3 — Proposed PostgreSQL and PostGIS migration
 

@@ -87,7 +87,7 @@ Seeded homes confirm immediately. Public listings are for discovery only. For ho
 | [tests/](tests/) | Unit, integration, and baseline marketplace tests |
 | [docs/](docs/) | Delivery plan and technical references |
 
-Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. Phase 2 remains on hold pending Gate 1 sign-off. Battery research is paused and has no role in booking or pricing.
+Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. YAANIQ-201/202 add the internal lifecycle and [automatic SQLite upgrade](docs/DATABASE_DESIGN.md#upgrade-and-recovery). Stop old workers before startup. Public visit actions remain pending. Battery research is paused and has no role in booking or pricing.
 
 ## License
 
