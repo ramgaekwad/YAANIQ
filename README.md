@@ -12,7 +12,7 @@ YAANIQ helps drivers find a charger and reserve time with a host. The local demo
 | Decide what to build next | [Phase plan](docs/DEVELOPMENT_ROADMAP.md) | [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
 | Change the application | [Architecture](docs/SYSTEM_ARCHITECTURE.md) | [API contracts](docs/API_CONTRACTS.md) and [database design](docs/DATABASE_DESIGN.md) |
 | Verify a release | [Test plan](docs/TESTING_STRATEGY.md) | [Risk register](docs/RISK_REGISTER.md) |
-| Revisit the separate battery project | [ML audit and setup](docs/ML_AUDIT.md) | [Battery API example](docs/API_CONTRACTS.md#battery-research) |
+| Revisit the separate battery project | [ML audit and setup](ml_project/docs/ML_AUDIT.md) | [Battery API example](ml_project/docs/API_CONTRACTS.md) |
 
 ## Upgrading to YAANIQ
 
@@ -23,8 +23,6 @@ If you configured environment variables, move their values to the following name
 | Variable | Purpose |
 | --- | --- |
 | `YAANIQ_COOKIE_SECURE` | Set to `true` for HTTPS deployments. Leave unset for local HTTP. |
-| `YAANIQ_API_TOKEN` | Private token for the separate battery API when started directly. |
-| `YAANIQ_MODEL` | Battery research model mode, either `saved` or `rebuild`. |
 
 ## Run Phase 1 locally
 
@@ -65,7 +63,7 @@ python -B -m pytest tests/unit tests/integration tests/test_market.py tests/brow
 
 On a fresh Linux runner use `python -m playwright install --with-deps --only-shell chromium`. To use installed Chrome instead, set `YAANIQ_BROWSER_CHANNEL=chrome`. Each browser test starts a loopback server with temporary SQLite storage. No running demo or existing account is needed. The optional [pre-commit configuration](.pre-commit-config.yaml) runs the same static checks when installed with `pre-commit install` and the environment active.
 
-See the [Phase 1 verification report](docs/PHASE_1_COMPLETION_REPORT.md) for local results and the outstanding release decision. Running all of `tests/` also requires the [separate research dependencies](docs/ML_AUDIT.md).
+See the [Phase 1 verification report](docs/PHASE_1_COMPLETION_REPORT.md) for local results and the outstanding release decision. The marketplace test suite runs independently of the [paused ML project](ml_project/README.md).
 
 ## Try both sides of a booking
 

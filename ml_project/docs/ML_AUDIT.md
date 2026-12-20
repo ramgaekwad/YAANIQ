@@ -1,6 +1,6 @@
 # Battery model audit
 
-[Marketplace overview](../README.md) · [Roadmap](DEVELOPMENT_ROADMAP.md) · [API sample](API_CONTRACTS.md#battery-research)
+[Marketplace overview](../../README.md) · [Roadmap](../../docs/DEVELOPMENT_ROADMAP.md) · [API sample](API_CONTRACTS.md#battery-research)
 
 **Paused research, outside Phases 1–5.** No model result affects discovery, booking, pricing or completion. Use the marketplace instructions in the README for normal development.
 
@@ -35,7 +35,7 @@ Local SHA-256 fingerprints for reproduction, subject to CSV line-ending differen
 
 ## Paired comparison on 15 December 2026
 
-Run [benchmark.py](../benchmark.py) from the repository root. The run used the local rebuild versions above. All candidates share the 8,000 training rows, five shuffled folds and 2,000 holdout rows (seed 42). Each fold fits its own preprocessing. XGBoost settings come from the existing tuning run. This is a descriptive comparison on reused data.
+Run [benchmark.py](../benchmark.py) from `ml_project/`. The run used the local rebuild versions above. All candidates share the 8,000 training rows, five shuffled folds and 2,000 holdout rows (seed 42). Each fold fits its own preprocessing. XGBoost settings come from the existing tuning run. This is a descriptive comparison on reused data.
 
 | Inputs | Model | Mean CV R² | Fold SD | Holdout R² | MAE in SoH points |
 | --- | --- | ---: | ---: | ---: | ---: |
@@ -76,13 +76,13 @@ The transformer drops vehicle ID, battery status and target fields. This alone c
 4. Agree on acceptable error and coverage before viewing the locked cohort. Record dataset version, split IDs, decision and reviewer. Keep the unavailable response until a fallback passes.
 5. For future repeated observations, separate vehicles across evaluation groups and test on later observations. Never use past model outputs as independent health labels.
 
-## Research setup from the repository root
+## Research setup from `ml_project/`
 
 A local prototype for estimating EV battery state of health (SoH). The FastAPI endpoint and Streamlit dashboard use XGBoost. The dashboard also projects remaining cycles by extrapolating linearly to an assumed 80% threshold. Independent field validation is pending.
 
 ### Optional ML setup
 
-Use Python 3.13 from the repository root. In Windows PowerShell, run the first two commands only for a fresh checkout. If a working virtual environment exists, start with the tests.
+Use Python 3.13 from `ml_project/`. In Windows PowerShell, run the first two commands only for a fresh checkout. If a working virtual environment exists, start with the tests.
 
 ```powershell
 python -m venv .venv
@@ -130,7 +130,7 @@ These are local [benchmark](../benchmark.py) results, separate from the [saved r
 | Path | Purpose |
 | --- | --- |
 | [backend/](../backend/) | API, local launcher, model loader and runtime dependencies |
-| [docs/]() | Product plan, contracts, audit and risk register |
+| [docs/](./) | Battery API contract, audit and archive |
 | [tests/](../tests/) | API and model checks |
 | [app.py](../app.py) | Streamlit dashboard |
 | [feature_engineering.py](../feature_engineering.py) | Thermal and discharge interactions, resistance features and cycles per month |
