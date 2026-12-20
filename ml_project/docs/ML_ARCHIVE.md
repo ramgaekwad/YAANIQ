@@ -1,6 +1,6 @@
 # Battery ML visuals and retired artifacts archive
 
-[Battery audit](ML_AUDIT.md) · [Marketplace overview](../README.md) · [Training script](../train_and_evaluate.py)
+[Battery audit](ML_AUDIT.md) · [Marketplace overview](../../README.md) · [Training script](../train_and_evaluate.py)
 
 This file consolidates the findings from the 11 generated PNG plots (~5.51 MB) and the retired early-prototype scripts, synthetic dataset, and notebook (~268 KB) removed from the repository root to save space. The active marketplace does not use any of these artifacts, and the 8 primary plots can be regenerated at any time by running `train_and_evaluate.py`.
 

@@ -35,4 +35,4 @@ Help drivers in India discover compatible charging facilities and reserve a time
 
 ## Product boundaries
 
-The first end-to-end milestone is a booking that two accounts can trace from request through a simulated visit. Later phases cover real geography, trust and a controlled pilot. Battery prediction remains [separate research](ML_AUDIT.md) until representative independent data is available. No driver needs battery measurements to book.
+The first end-to-end milestone is a booking that two accounts can trace from request through a simulated visit. Later phases cover real geography, trust and a controlled pilot. Battery prediction remains [separate research](../ml_project/docs/ML_AUDIT.md) until representative independent data is available. No driver needs battery measurements to book.
