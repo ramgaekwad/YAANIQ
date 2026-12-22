@@ -8,8 +8,8 @@ YAANIQ helps drivers find a charger and reserve time with a host. The local demo
 
 | Goal | Read first | Then use |
 | --- | --- | --- |
-| Understand the driver and host experience | [Project vision](docs/PROJECT_VISION.md) | [Requirements](docs/SOFTWARE_REQUIREMENTS.md) |
-| Decide what to build next | [Phase plan](docs/DEVELOPMENT_ROADMAP.md) | [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
+| Understand the driver and host experience | [Product requirements](docs/PRD.md) | [Acceptance criteria](docs/PRD.md#acceptance-criteria) |
+| Decide what to build next | [Phase plan](docs/PRD.md#7-roadmap-and-release-acceptance) | [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
 | Change the application | [Architecture](docs/SYSTEM_ARCHITECTURE.md) | [API contracts](docs/API_CONTRACTS.md) and [database design](docs/DATABASE_DESIGN.md) |
 | Verify a release | [Test plan](docs/TESTING_STRATEGY.md) | [Risk register](docs/RISK_REGISTER.md) |
 | Revisit the separate battery project | [ML audit and setup](ml_project/docs/ML_AUDIT.md) | [Battery API example](ml_project/docs/API_CONTRACTS.md) |
@@ -50,7 +50,7 @@ Open [Explore](http://127.0.0.1:8010/) or [API docs](http://127.0.0.1:8010/docs)
 
 ## Verify the marketplace
 
-Use Node 20 and Python 3.13. Activate the environment first with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. From the repository root run the following commands on either platform.
+Use Node 24 and Python 3.13. Activate the environment first with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. From the repository root run the following commands on either platform.
 
 ```sh
 python -m pip install -r backend/market-requirements.txt -r backend/dev-requirements.txt
@@ -85,7 +85,7 @@ Seeded homes confirm immediately. Public listings are for discovery only. For ho
 | [tests/](tests/) | Unit, integration, and baseline marketplace tests |
 | [docs/](docs/) | Delivery plan and technical references |
 
-Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. YAANIQ-201/202 add the internal lifecycle and [automatic SQLite upgrade](docs/DATABASE_DESIGN.md#upgrade-and-recovery). Stop old workers before startup. Public visit actions remain pending. Battery research is paused and has no role in booking or pricing.
+Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. YAANIQ-201/202 add the internal lifecycle and [automatic SQLite upgrade](docs/DATABASE_DESIGN.md#upgrade-and-recovery). Stop old workers before startup. The [visit API](docs/API_CONTRACTS.md#local-visit-setup) is implemented. Check-in requires a configured key. The [browser journey](docs/PRD.md#remaining-browser-work) is pending. Battery research is paused and has no role in booking or pricing.
 
 ## License
 

@@ -1,6 +1,6 @@
 # System architecture
 
-[Phase plan](DEVELOPMENT_ROADMAP.md) · [API contracts](API_CONTRACTS.md) · [Data model](DATABASE_DESIGN.md)
+[Phase plan](PRD.md#7-roadmap-and-release-acceptance) · [API contracts](API_CONTRACTS.md) · [Data model](DATABASE_DESIGN.md)
 
 ## Phase 1 — What runs today
 
@@ -25,7 +25,7 @@ sequenceDiagram
 
 Direct payment is entirely outside this flow. No payment provider, UPI integration, external confirmation or fund transfer belongs in this architecture. The separate research service on port 8000 can remain stopped.
 
-## Phase 2 — Extend the existing application
+## Phase 2 — [Visit API](../backend/app/api/visits.py)
 
 Keep a single FastAPI deployment. Separate booking transitions, clock checks and visit records into testable functions. Validate ownership and time inside each write transaction. Commit code consumption and session creation together. Repeated completion should read the original summary. Provide the browser with the server's allowed next actions.
 

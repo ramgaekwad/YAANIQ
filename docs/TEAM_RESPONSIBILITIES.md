@@ -1,6 +1,6 @@
 # Team responsibilities
 
-[Roadmap](DEVELOPMENT_ROADMAP.md) · [Requirements](SOFTWARE_REQUIREMENTS.md) · [Test plan](TESTING_STRATEGY.md)
+[Roadmap](PRD.md#7-roadmap-and-release-acceptance) · [Requirements](PRD.md#acceptance-criteria) · [Test plan](TESTING_STRATEGY.md)
 
 A and B are proposed roles for two contributors. Choose names and weekly capacity together. Each contributor reviews the other's changes.
 
@@ -18,7 +18,7 @@ The driver and host arrange payment themselves outside YAANIQ. A maintains the p
 
 ## Working agreement
 
-1. Choose a roadmap ticket, link the requirement and list its acceptance tests. Agree on any [API changes](API_CONTRACTS.md) before developing both sides.
+1. Choose a task from the [PRD](PRD.md), link the requirement and list its acceptance tests. Agree on any [API changes](API_CONTRACTS.md) before developing both sides.
 2. Work on short branches. Keep real addresses, user databases and credentials out of version control.
 3. In each pull request, show the successful path, one failure path and the test output. Include rollback steps for schema changes.
 4. Review together weekly. Demonstrate the feature from a clean test database and update the phase status only after the exit check passes.
