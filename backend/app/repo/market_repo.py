@@ -234,6 +234,13 @@ class MarketRepo:
             db.execute("PRAGMA recursive_triggers=ON")
             db.execute("BEGIN IMMEDIATE")
             now = read_clock(clock)
+            if db.execute("PRAGMA user_version").fetchone()[0] >= 4:
+                stamp = migrations.micros(now)
+                db.execute(
+                    """UPDATE arrival_codes SET invalidated_at=?, invalidation_reason='expired'
+                    WHERE expires_at<=? AND consumed_at IS NULL AND invalidated_at IS NULL""",
+                    (stamp, stamp),
+                )
             self.expire_due(db, now)
             lifecycle.reconcile_occupancy(db, now)
             db.execute("SAVEPOINT yaaniq_op")

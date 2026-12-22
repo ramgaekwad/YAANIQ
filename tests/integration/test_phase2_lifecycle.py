@@ -323,7 +323,7 @@ def test_upgrade_v2_with_open_visit(tmp_path):
     (backup,) = tmp_path.glob("*.bak")
     with closing(sqlite3.connect(backup)) as old, repo.connect() as db:
         assert old.execute("PRAGMA user_version").fetchone()[0] == 2
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert db.execute("PRAGMA user_version").fetchone()[0] == migrations.VERSION
         for table in (
             "booking_events",
             "charging_sessions",

@@ -67,7 +67,7 @@ Booking times use IST and canonical YYYY-MM-DD dates. At the exact start a pendi
 
 Market busy slots include active and reserved post-visit intervals. Stations gain a boolean `unavailable` for an overdue open session. The server enforces turnaround through the later of actual and scheduled end, blocks new confirmations while overdue and alerts affected participants once. A blocked confirmed driver can use the existing cancel path until the obstruction clears or the window ends. Cancellations notify both participants.
 
-See the [state matrix](PHASE_2_IMPLEMENTATION_PLAN.md#booking-contract-and-permissions). Verified start, host completion and operator interruption are internal transaction functions only. No HTTP caller can supply verification, override state or read audit tables. No code issuance, visit UI or support login ships with these tickets.
+See the [state matrix](PHASE_2_IMPLEMENTATION_PLAN.md#booking-contract-and-permissions). The visit API now calls the verified start and host completion transitions. Operator interruption remains internal. No HTTP caller can supply verification, override state or read audit tables. The visit UI and a support login remain separate work.
 
 ### Booking lifecycle
 
@@ -78,11 +78,23 @@ See the [state matrix](PHASE_2_IMPLEMENTATION_PLAN.md#booking-contract-and-permi
 | Active | Host completion enters Completed. An audited operator interruption enters Interrupted. Passing the scheduled end keeps the visit active and blocks another start. |
 | Declined, Cancelled, Expired, Completed, Interrupted | No outgoing changes. A successful retry can replay the recorded result without another transition. |
 
-Start, completion and interruption are internal operations in this release. The public action route accepts only accept, decline and cancel. An HTTP rejection after reconciliation discards command writes while preserving due transitions and alerts. An unexpected database failure rolls back the entire transaction. Refresh the market after a conflict to obtain current state.
+The generic action route accepts only accept, decline and cancel. Dedicated routes handle visit operations. An HTTP rejection after reconciliation discards command writes while preserving due transitions and alerts. An unexpected database failure rolls back the entire transaction. Refresh the market after a conflict to obtain current state.
+
+### Local visit setup
+
+Migration 0004 runs at the next server startup. Stop old writers first. Keep the generated backup private. The server needs a dedicated secret for code operations. For a disposable local run with a fresh database, create a process-only key in PowerShell before launching Uvicorn from that shell.
+
+```powershell
+$env:YAANIQ_VISIT_KEYS = python -c "import json,secrets; print(json.dumps(dict(local=secrets.token_hex(32))))"
+```
+
+For persistent use, provision this JSON object from a private secret store. Map key IDs to at least 32 random bytes in hexadecimal. The first key signs new issues and verification receipts. Keep the same configuration across restarts. When rotating, retain earlier keys for verification and receipt retries. Never commit keys. Absent or invalid configuration disables issuance and redemption with HTTP 503. Use only fictional listings and loopback HTTP for the demo.
+
+Each new POST requires JSON and an Idempotency-Key UUID. Use one fresh UUID per intent and repeat that UUID only for an identical retry. Only the first successful issuance returns digits. Failed verification retries replay their original error. Secret-bearing validation errors omit input. Host and driver reports are deduplicated per booking, actor and kind. There is no public interruption endpoint.
 
 ## Phase 2 visit contract
 
-Implementation target for YAANIQ-203/204. The six routes below and the private booking field `visit` are pending. Use the [JSON fixtures](visit_examples.json) for frontend development. The [HTTP contract](PHASE_2_IMPLEMENTATION_PLAN.md#http-contract) defines field types, permissions and errors. Keep the existing reservation endpoints unchanged.
+YAANIQ-204 adds the six routes below and the private booking field `visit`. Use the [JSON fixtures](visit_examples.json) for frontend development. The [HTTP contract](PHASE_2_IMPLEMENTATION_PLAN.md#http-contract) defines field types, permissions and errors. Keep the existing reservation endpoints unchanged.
 
 Use `/api/bookings/{id}` as the prefix. Each new POST requires a JSON object and a UUID `Idempotency-Key`. Reuse that key for retries of the same action. Use the existing session cookie. Times in new responses are UTC RFC 3339 strings. Display them in IST.
 

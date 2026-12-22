@@ -6,7 +6,9 @@ Planning draft against `96e475f` · 18 December 2026 · Fictional Pune demo
 
 ## Phase 2 status
 
-Reviewed `73abd0b` on 20 December 2026.
+YAANIQ-204 local update, 22 December 2026. The branch adds migration 0004, participant visit data, arrival verification, completion, summaries, history and reports. See [local key setup](API_CONTRACTS.md#local-visit-setup) and [HTTP regression tests](../tests/integration/test_visits.py). The limits below are the implemented demo defaults pending joint review. Frontend integration and hosted CI remain open.
+
+Earlier planning snapshot at `73abd0b`, 20 December 2026.
 
 The CI workflow fix is merged into this snapshot. Local verification passed 57 marketplace unit and integration tests and the JavaScript syntax check. Hosted CI and joint review still need recorded evidence. The baseline below describes the earlier revision.
 
