@@ -1,6 +1,6 @@
 # Battery model audit
 
-[Marketplace overview](../../README.md) · [Roadmap](../../docs/DEVELOPMENT_ROADMAP.md) · [API sample](API_CONTRACTS.md#battery-research)
+[Marketplace overview](../../README.md) · [Roadmap](../../docs/PRD.md#7-roadmap-and-release-acceptance) · [API sample](API_CONTRACTS.md#battery-research)
 
 **Paused research, outside Phases 1–5.** No model result affects discovery, booking, pricing or completion. Use the marketplace instructions in the README for normal development.
 

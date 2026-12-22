@@ -9,7 +9,7 @@ import tempfile
 from ..core.clock import read_clock
 from ..services.booking_rules import TRANSITIONS, slot_instants
 
-VERSION = 3
+VERSION = 4
 
 
 def micros(now):
@@ -92,6 +92,18 @@ def validate_schema(db, version=VERSION):
                 "delivery_booking",
             }
         )
+    if version >= 4:
+        required.update(
+            {
+                "arrival_codes",
+                "one_live_code",
+                "visit_receipts",
+                "revoke_on_exit",
+                "visit_limits",
+                "code_deadline",
+                "code_closed",
+            }
+        )
     present = {r[0] for r in db.execute("SELECT name FROM sqlite_master")}
     if not required <= present:
         raise ValueError("Incomplete marketplace schema")
@@ -105,7 +117,7 @@ def upgrade(db, path, clock, baseline):
     if version == VERSION:
         validate_schema(db)
         return
-    if version not in (0, 1, 2):
+    if version not in (0, 1, 2, 3):
         raise ValueError("Unsupported marketplace schema")
     now = read_clock(clock)
     tables = {
@@ -124,6 +136,15 @@ def upgrade(db, path, clock, baseline):
     if version < 2:
         install_visits(db, now)
         db.execute("PRAGMA user_version=2")
+    if version < 3:
+        install_integrity(db)
+    validate_schema(db, 3)
+    statements(db, Path(__file__).with_name("0004_arrivals.sql").read_text())
+    validate_schema(db)
+    db.execute("PRAGMA user_version=4")
+
+
+def install_integrity(db):
     validate_schema(db, 2)
     statements(db, Path(__file__).with_name("0003_integrity.sql").read_text())
     if (
@@ -132,7 +153,6 @@ def upgrade(db, path, clock, baseline):
         AND a.first_hour<b.last_hour AND b.first_hour<a.last_hour LIMIT 1""").fetchone()
     ):
         raise ValueError("Overlapping reservations require review")
-    validate_schema(db)
     db.execute("PRAGMA user_version=3")
 
 

@@ -1,6 +1,6 @@
 # Testing strategy
 
-[Requirements](SOFTWARE_REQUIREMENTS.md) · [Phase exits](DEVELOPMENT_ROADMAP.md) · [Marketplace tests](../tests/test_market.py)
+[Requirements](PRD.md#acceptance-criteria) · [Phase exits](PRD.md#7-roadmap-and-release-acceptance) · [Marketplace tests](../tests/test_market.py)
 
 ## Reproduce the checks
 
@@ -16,9 +16,11 @@ Follow [Verify the marketplace](../README.md#verify-the-marketplace) for depende
 | T04 | R04 | [Concurrent reservations and approvals](../tests/test_market.py), partial overlap, exact adjacency, midnight buffers R1 and [time boundaries](../tests/unit/test_booking_rules.py). |
 | T05 | R05 | Both drivers retain ₹120 for two hours after a change from ₹60 to ₹85 per hour and reload. Booking dialog explains direct payment outside YAANIQ. |
 
-The browser fixture starts a real Uvicorn server on a temporary loopback port, with a separate SQLite database per test and a fixed Thursday in IST. Host and two drivers use independent contexts at each of 360, 390, 768, 1280 and 1440 px. At 360 and 1280 px forms and navigation use the keyboard. Dedicated tests simulate failed fetches, check form recovery, and verify that logout clears account data even when the next refresh fails. See the [completion report](PHASE_1_COMPLETION_REPORT.md) for observed results and limits.
+The browser fixture starts a real Uvicorn server on a temporary loopback port, with a separate SQLite database per test and a fixed Thursday in IST. Host and two drivers use independent contexts at each of 360, 390, 768, 1280 and 1440 px. At 360 and 1280 px forms and navigation use the keyboard. Dedicated tests simulate failed fetches, check form recovery, and verify that logout clears account data even when the next refresh fails. See the [historical Phase 1 report](PHASE_1_COMPLETION_REPORT.md) for the original results and limits.
 
-## Phase 2 — Planned visit tests
+## Phase 2 — Visit acceptance checks
+
+[Lifecycle tests](../tests/integration/test_phase2_lifecycle.py) and [visit API tests](../tests/integration/test_visits.py) cover backend behavior. Repeat these scenarios through the browser when the visit screens are connected.
 
 | ID | Covers | Expected result |
 | --- | --- | --- |

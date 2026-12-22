@@ -1,6 +1,6 @@
 # API contracts
 
-[Architecture](SYSTEM_ARCHITECTURE.md) · [Booking rules](SOFTWARE_REQUIREMENTS.md) · [Database](DATABASE_DESIGN.md)
+[Architecture](SYSTEM_ARCHITECTURE.md) · [Booking rules](PRD.md#acceptance-criteria) · [Database](DATABASE_DESIGN.md)
 
 ## Phase 1 — Marketplace on port 8010
 
@@ -67,7 +67,7 @@ Booking times use IST and canonical YYYY-MM-DD dates. At the exact start a pendi
 
 Market busy slots include active and reserved post-visit intervals. Stations gain a boolean `unavailable` for an overdue open session. The server enforces turnaround through the later of actual and scheduled end, blocks new confirmations while overdue and alerts affected participants once. A blocked confirmed driver can use the existing cancel path until the obstruction clears or the window ends. Cancellations notify both participants.
 
-See the [state matrix](PHASE_2_IMPLEMENTATION_PLAN.md#booking-contract-and-permissions). Verified start, host completion and operator interruption are internal transaction functions only. No HTTP caller can supply verification, override state or read audit tables. No code issuance, visit UI or support login ships with these tickets.
+See the [state matrix](#booking-lifecycle). The visit API now calls the verified start and host completion transitions. Operator interruption remains internal. No HTTP caller can supply verification, override state or read audit tables. The visit UI and a support login remain separate work.
 
 ### Booking lifecycle
 
@@ -78,17 +78,52 @@ See the [state matrix](PHASE_2_IMPLEMENTATION_PLAN.md#booking-contract-and-permi
 | Active | Host completion enters Completed. An audited operator interruption enters Interrupted. Passing the scheduled end keeps the visit active and blocks another start. |
 | Declined, Cancelled, Expired, Completed, Interrupted | No outgoing changes. A successful retry can replay the recorded result without another transition. |
 
-Start, completion and interruption are internal operations in this release. The public action route accepts only accept, decline and cancel. An HTTP rejection after reconciliation discards command writes while preserving due transitions and alerts. An unexpected database failure rolls back the entire transaction. Refresh the market after a conflict to obtain current state.
+The generic action route accepts only accept, decline and cancel. Dedicated routes handle visit operations. An HTTP rejection after reconciliation discards command writes while preserving due transitions and alerts. An unexpected database failure rolls back the entire transaction. Refresh the market after a conflict to obtain current state.
 
-## Phase 2 — Proposed visit endpoints
+### Local visit setup
 
-These paths are design proposals. They do not exist yet.
+Migration 0004 runs at the next server startup. Stop old writers first. Keep the generated backup private. The server needs a dedicated secret for code operations. For a disposable local run with a fresh database, create a process-only key in PowerShell before launching Uvicorn from that shell.
 
-| Method and path | Actor and result |
-| --- | --- |
-| POST /api/bookings/{id}/code | Confirmed driver receives a short-lived check-in code |
-| POST /api/bookings/{id}/start | Host redeems the code once and receives an active session ID |
-| POST /api/bookings/{id}/complete | Host ends the visit. Retries return the same summary |
-| GET /api/bookings/{id}/summary | Participant reads booking ID, scheduled and actual times, optional measured energy and original estimate |
+```powershell
+$env:YAANIQ_VISIT_KEYS = python -c "import json,secrets; print(json.dumps(dict(local=secrets.token_hex(32))))"
+```
 
-Check deadlines on the server. Reject unauthorized access and stale transitions. Never include arrival codes in logs. Phases 3–5 will need separate contracts for map queries and administrative review before implementation.
+For persistent use, provision this JSON object from a private secret store. Map key IDs to at least 32 random bytes in hexadecimal. The first key signs new issues and verification receipts. Keep the same configuration across restarts. When rotating, retain earlier keys for verification and receipt retries. Never commit keys. Absent or invalid configuration disables issuance and redemption with HTTP 503. Use only fictional listings and loopback HTTP for the demo.
+
+Each new POST requires JSON and an Idempotency-Key UUID. Use one fresh UUID per intent and repeat that UUID only for an identical retry. Only the first successful issuance returns digits. Failed verification retries replay their original error. Secret-bearing validation errors omit input. Host and driver reports are deduplicated per booking, actor and kind. There is no public interruption endpoint.
+
+## Phase 2 visit contract
+
+YAANIQ-204 adds the six routes below and the private booking field `visit`. Use the [JSON fixtures](visit_examples.json) for frontend development. The [HTTP contract](#visit-fields-and-errors) defines field types, permissions and errors. Keep the existing reservation endpoints unchanged.
+
+Use `/api/bookings/{key}` as the prefix. Each new POST requires a JSON object and a UUID `Idempotency-Key`. Reuse that key for retries of the same action. Use the existing session cookie. Times in new responses are UTC RFC 3339 strings. Display them in IST.
+
+| Method and suffix | Actor and JSON body | Success and fixture key |
+| --- | --- | --- |
+| POST /code | Confirmed driver, `{}` | 201 `code` |
+| POST /start | Assigned host, `{"version":1,"code":"012345"}` | 201 `start` |
+| POST /complete | Assigned host on Active, `{}` | 200 `summary` |
+| POST /report | Driver on Confirmed, `{"kind":"host_absent"}`, or either participant on Active, `{"kind":"interruption"}` | 200 `report`. Reporting leaves status unchanged. |
+| GET /summary | Participant on Completed or Interrupted | 200 `summary` |
+| GET /history | Participant, any status | 200 `history` for this booking only. Empty items before start. |
+
+In `GET /api/market`, read `booking.visit.allowed_actions` for each private booking. The fixtures show the driver and host at the same instant after issuance. Omit driver-only issuance details for hosts. A host needs the current live version to submit a code. Never put the code itself in market data, logs, browser storage or retry receipts. A successful issuance replay returns 409 `code_already_issued`. Refresh and explicitly replace a lost code when allowed.
+
+Register literal POST routes before the existing generic action matcher. Derive the actor from the session, enforce all guards on writes and return the same summary on completion retry. Keep measured energy null and preserve the original estimate. The sample report illustrates an alternative path, independent of the successful visit.
+
+### Visit fields and errors
+
+**VisitView** contains allowed_actions (array drawn from accept, decline, cancel, code, start, complete, report, summary, history), eligible (boolean for attended listing), blocked and overdue (booleans), session_id and started_at (nullable), code_version, code_expires_at and next_issue_at (nullable), remaining_issues (integer) and code_state (none, live, expired, locked, consumed or revoked). Restrict issuance metadata to driver except version and live status needed by host. Never expose another booking's identity. Derive actions using the same guards as writes, including throttle and deadline checks.
+
+**Summary** contains booking_id and session_id (integers), status (Completed or Interrupted), scheduled_start, scheduled_end, started_at and ended_at (times), estimated_inr (frozen integer), measured_kwh (always null), simulated (true) and reason (nullable participant-safe category). Both participants receive identical values, even after edits. Exclude internal operator references.
+
+New errors use a string detail compatible with the current UI and a stable machine code, for example `{"detail":"Refresh this booking.","code":"state_changed"}`. Preserve current Phase 1 error shapes. Sanitize FastAPI validation failures on secret-bearing routes.
+
+| HTTP | Codes and recovery |
+|---|---|
+| 401 / 403 / 404 | sign_in_required, forbidden, booking_missing respectively. Clear private UI on auth loss. Deny unrelated callers before state checks. |
+| 409 | state_changed, too_early, window_closed, station_blocked, visit_unavailable, summary_pending, key_reused or code_already_issued. Refresh before a new intent. |
+| 410 | code_expired while booking remains eligible. Request replacement if permitted. |
+| 422 | invalid_request including malformed key or code format, or invalid_code for a failed verification. Never echo input. |
+| 429 | cooldown, code_locked or limit_reached. Include Retry-After in seconds for temporary limits. Show exhaustion when no retry remains. |
+| 503 / 500 | temporarily_unavailable for lock timeout or missing key, internal_error for unexpected failure. No database detail. Reconcile and retry with the same key. |

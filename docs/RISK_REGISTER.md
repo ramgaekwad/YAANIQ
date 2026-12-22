@@ -1,6 +1,6 @@
 # Risk register
 
-[Phase plan](DEVELOPMENT_ROADMAP.md) · [Owners](TEAM_RESPONSIBILITIES.md) · [Checks](TESTING_STRATEGY.md)
+[Phase plan](PRD.md#7-roadmap-and-release-acceptance) · [Owners](TEAM_RESPONSIBILITIES.md) · [Checks](TESTING_STRATEGY.md)
 
 Review these open risks at each phase exit. A owns backend and data. B owns the interface and driver or host experience. Keep a risk open until evidence is recorded.
 

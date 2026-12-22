@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
+from . import visits
 from ..core.clock import Clock
 from ..core.config import (
     AREAS,
@@ -293,6 +294,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                         ).fetchall(),
                     )
                 )
+                for booking in bookings:
+                    booking["visit"] = visits.Visit(db, now, booking["id"], uid).view()
                 notifications = list(
                     map(
                         dict,
@@ -689,6 +692,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 )
             receipt.save(key, status)
             return {"id": key, "status": status}
+
+    router.include_router(visits.routes(repo, clock, _require_user))
 
     @router.post("/api/bookings/{key}/{action}")
     def change(

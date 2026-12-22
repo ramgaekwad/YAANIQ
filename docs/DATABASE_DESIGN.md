@@ -1,8 +1,8 @@
 # Database design
 
-[Application source](../backend/market.py) · [Lifecycle](SOFTWARE_REQUIREMENTS.md#booking-lifecycle) · [Tests](TESTING_STRATEGY.md)
+[Application source](../backend/market.py) · [Lifecycle](API_CONTRACTS.md#booking-lifecycle) · [Tests](TESTING_STRATEGY.md)
 
-## SQLite schema version 3
+## SQLite schema version 4
 
 The local database is `market.sqlite3`. First startup applies the baseline and visit migrations. Subsequent starts verify the schema and reconcile due bookings. Each station represents one reservable resource. Use fictional data.
 
@@ -31,8 +31,10 @@ A write starts with `BEGIN IMMEDIATE`. The server checks the same station across
 | session_history | Immutable ordered links between a session and its start, overdue and closure events. Composite keys require the same booking. Join events for timestamps. |
 | notifications | Legacy event links remain null. New deliveries are unique per event and recipient. Existing read flags remain intact. |
 | operation_receipts | Account, operation and UUID identify a successful booking command. Store normalized input or target, booking ID and result status to answer retries. |
+| arrival_codes | Versioned digests, expiry, failed attempts, consumption and revocation. Only one live code per booking. |
+| visit_receipts | Retry records for visit commands. Plaintext codes are excluded. |
 
-Login sessions remain separate. Session times use UTC integer microseconds. Existing inbox timestamps retain their ISO format. No code or energy records are included. Internal visit functions require the caller to supply verified arrival or audited operator context. They have no public entry point yet.
+Login sessions remain separate. Session times use UTC integer microseconds. Existing inbox timestamps retain their ISO format. The [visit API](API_CONTRACTS.md#phase-2-visit-contract) supports check-in and completion. Operator interruption remains internal. No energy is measured.
 
 A writer takes the SQLite lock before reading the injected clock. Startup and lifecycle requests reconcile expiry and overdue alerts. A savepoint isolates the command, so HTTP rejection rolls back only its effects. Unexpected exceptions roll back the whole transaction. Approval, competing declines, events, receipts and inbox writes commit together. SQLite triggers enforce the state graph, require matching events and visits, freeze booking terms and reject history updates and deletes. Use repository connections with foreign keys and recursive triggers enabled. The audit log assumes trusted filesystem access.
 
@@ -42,7 +44,7 @@ A writer takes the SQLite lock before reading the injected clock. Startup and li
 2. For existing recognized older databases, the SQLite backup API creates a restricted sibling file named like `market.sqlite3.<timestamp>.<random>.bak`. A temporary in-memory restore must pass integrity and foreign key checks and match the source SQL dump. Keep the backup until the upgrade has been verified.
 3. Version zero runs the additive baseline repairs, including the legacy system-account collision safeguard. Version one proceeds directly to [0002](../backend/app/repo/0002_visits.sql). SQLite renames both hour columns in place, preserving foreign keys, IDs, frozen estimates and snapshot values. Each prior booking receives one baseline event without synthetic visit times or new alerts.
 4. [Version three](../backend/app/repo/0003_integrity.sql) adds guards in place. An existing version two database skips the baseline and visit migrations. Confirmed and Active reservations on one station and IST day must have disjoint scheduled intervals. Adjacent hours are legal. The service also checks cross-day buffers, actual release time and overdue occupancy. New events must match their source state and participant identity. Notification inserts must match the linked event's booking.
-5. All pending steps run in one transaction. An existing reservation collision aborts the upgrade for manual review, preserving both bookings. Failure rolls back schema, data and version together. Restarting at version three validates the required objects and skips seeding and backfill. Startup reconciles overdue bookings separately after a successful migration.
+5. [Version four](../backend/app/repo/0004_arrivals.sql) adds arrival codes and visit receipts. All pending steps run in one transaction. An existing reservation collision aborts the upgrade for manual review, preserving both bookings. Failure rolls back schema, data and version together. Restarting at version four validates the required objects and skips seeding and backfill. Startup reconciles overdue bookings separately after a successful migration.
 6. For recovery, stop writers, preserve the failed database and any WAL/SHM files, and restore the verified backup to a **clean path** with compatible application code. Run PRAGMA integrity_check and foreign_key_check, compare IDs, counts, quotes and inbox flags and rehearse startup on a copy. Reconcile any post-upgrade writes before switching. Never point Phase 1 SQL at version two or later.
 
 ## Phase 3 — Proposed PostgreSQL and PostGIS migration
