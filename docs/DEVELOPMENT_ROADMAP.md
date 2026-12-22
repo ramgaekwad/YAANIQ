@@ -2,7 +2,7 @@
 
 [Overview](../README.md) · [Requirements](SOFTWARE_REQUIREMENTS.md) · [Owners](TEAM_RESPONSIBILITIES.md) · [Test evidence](TESTING_STRATEGY.md)
 
-This is the phase order for both contributors. Phase 1 is the existing local demo. All later phases are proposed. The old battery-first schedule is retired. Set dates after agreeing on weekly availability.
+This is the phase order for both contributors. Phase 1 is the existing local demo. Phase 2 is in progress. Phases 3 to 5 are proposed. The old battery-first schedule is retired. Set dates after agreeing on weekly availability.
 
 **Across all phases** drivers and hosts handle payment independently outside YAANIQ. The application can show a price estimate. No gateway, payment verification, commission, refund workflow or payment receipt is planned.
 
@@ -14,7 +14,7 @@ This is the phase order for both contributors. Phase 1 is the existing local dem
 
 ## Phase 2 — Booking expiry and simulated visits
 
-**Proposed after Gate 1.** On-access expiry already protects Phase 1 bookings. Deliver one complete visit without any payment dependency. Work in this order.
+**In progress.** See the [ticket review](PHASE_2_IMPLEMENTATION_PLAN.md#phase-2-status) for current gaps. On-access expiry already protects Phase 1 bookings. Deliver one complete visit without any payment dependency. Work in this order.
 
 | Ticket | Owner | Depends on | Result to demonstrate |
 | --- | --- | --- | --- |

@@ -4,6 +4,20 @@ Planning draft against `96e475f` · 18 December 2026 · Fictional Pune demo
 
 **Outcome:** On a host-created Home, the confirmed driver shows a short-lived code. The assigned host starts and ends one simulated visit. Both accounts recover the same record after reload, retry or restart.
 
+## Phase 2 status
+
+Reviewed `73abd0b` on 20 December 2026.
+
+The CI workflow fix is merged into this snapshot. Local verification passed 57 marketplace unit and integration tests and the JavaScript syntax check. Hosted CI and joint review still need recorded evidence. The baseline below describes the earlier revision.
+
+| Ticket | Evidence and next step |
+| --- | --- |
+| 201 · Both | Use the [visit contract](API_CONTRACTS.md#phase-2-visit-contract) and [JSON examples](visit_examples.json). Confirm the [open decisions](#open-decisions-for-yaaniq-201) together before setting limits or enabling operator intervention. |
+| 202 · Backend | Migrations 0002/0003, expiry, occupancy, events, retry protection for existing actions and internal session transitions are implemented. Keep the [regression tests](../tests/integration/test_phase2_lifecycle.py). Verify blocked-driver and overdue behavior through the API for T06. |
+| 203 · Frontend | Replace hard-coded booking buttons in [market.js](../web/market.js) with server-provided actions. Build both roles and all eight states with fixtures, including disabled demo visits, reload and error recovery. |
+| 204 · Backend | First add participant-specific visit data to the market response. Then add code storage, issuance and redemption, completion, summary, history and reports. Extend receipts beyond result status. Persist failed attempts across rejected requests and test replay, permissions, expiry and concurrent requests. Keep interruption restricted to an approved operator. |
+| 205 · Both | Connect two real accounts on a fictional host-created listing. Verify T05 through T08, including a lost completion response, reload and one matching summary. Run browser tests and record the hosted run and both reviews. |
+
 ## Baseline and entry gate
 
 The [completion report](PHASE_1_COMPLETION_REPORT.md) records local stabilization (42 marketplace tests included in 67 total). It leaves hosted Ubuntu CI and both contributors' Gate 1 review unverified. Record the passing revision and both reviews before implementation. These counts are historical evidence only.
@@ -16,7 +30,7 @@ The [completion report](PHASE_1_COMPLETION_REPORT.md) records local stabilizatio
 | [Routes](../backend/app/api/routes.py) support instant and approval bookings, snapshots, pause, archive and in-app alerts. Edit and archive checks already mention Active. Busy and conflict queries only count Confirmed. | Cover Active throughout availability, add visit endpoints and tighten late cancellation. |
 | [Browser](../web/market.js) has Explore, My bookings, Host space, Alerts, dialogs and 20-second polling | Extend cards and dialogs with server-authorized actions, recovery and history. |
 
-Everything below is proposed. Follow [R05–R08](SOFTWARE_REQUIREMENTS.md), [G1–G6](API_CONTRACTS.md) and the [earlier plan](IMPLEMENTATION_PLAN_V2.md) subject to the decisions below. No hardware, telemetry, power-based energy calculation, payments, invoices, settlement or battery prediction. Keep the research app, dataset, model, benchmark and dependencies isolated. The estimate always comes from bookings.amount in whole INR.
+Use the status table above to distinguish implemented work from planned behavior. Follow [R05–R08](SOFTWARE_REQUIREMENTS.md), [G1–G6](API_CONTRACTS.md) and the [earlier plan](IMPLEMENTATION_PLAN_V2.md) subject to the decisions below. No hardware, telemetry, power-based energy calculation, payments, invoices, settlement or battery prediction. Keep the research app, dataset, model, benchmark and dependencies isolated. The estimate always comes from bookings.amount in whole INR.
 
 ## Booking contract and permissions
 

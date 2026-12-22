@@ -80,15 +80,21 @@ See the [state matrix](PHASE_2_IMPLEMENTATION_PLAN.md#booking-contract-and-permi
 
 Start, completion and interruption are internal operations in this release. The public action route accepts only accept, decline and cancel. An HTTP rejection after reconciliation discards command writes while preserving due transitions and alerts. An unexpected database failure rolls back the entire transaction. Refresh the market after a conflict to obtain current state.
 
-## Phase 2 — Proposed visit endpoints
+## Phase 2 visit contract
 
-These paths are design proposals. They do not exist yet.
+Implementation target for YAANIQ-203/204. The six routes below and the private booking field `visit` are pending. Use the [JSON fixtures](visit_examples.json) for frontend development. The [HTTP contract](PHASE_2_IMPLEMENTATION_PLAN.md#http-contract) defines field types, permissions and errors. Keep the existing reservation endpoints unchanged.
 
-| Method and path | Actor and result |
-| --- | --- |
-| POST /api/bookings/{id}/code | Confirmed driver receives a short-lived check-in code |
-| POST /api/bookings/{id}/start | Host redeems the code once and receives an active session ID |
-| POST /api/bookings/{id}/complete | Host ends the visit. Retries return the same summary |
-| GET /api/bookings/{id}/summary | Participant reads booking ID, scheduled and actual times, optional measured energy and original estimate |
+Use `/api/bookings/{id}` as the prefix. Each new POST requires a JSON object and a UUID `Idempotency-Key`. Reuse that key for retries of the same action. Use the existing session cookie. Times in new responses are UTC RFC 3339 strings. Display them in IST.
 
-Check deadlines on the server. Reject unauthorized access and stale transitions. Never include arrival codes in logs. Phases 3–5 will need separate contracts for map queries and administrative review before implementation.
+| Method and suffix | Actor and JSON body | Success and fixture key |
+| --- | --- | --- |
+| POST /code | Confirmed driver, `{}` | 201 `code` |
+| POST /start | Assigned host, `{"version":1,"code":"012345"}` | 201 `start` |
+| POST /complete | Assigned host on Active, `{}` | 200 `summary` |
+| POST /report | Driver on Confirmed, `{"kind":"host_absent"}`, or either participant on Active, `{"kind":"interruption"}` | 200 `report`. Reporting leaves status unchanged. |
+| GET /summary | Participant on Completed or Interrupted | 200 `summary` |
+| GET /history | Participant, any status | 200 `history` for this booking only. Empty items before start. |
+
+In `GET /api/market`, read `booking.visit.allowed_actions` for each private booking. The fixtures show the driver and host at the same instant after issuance. Omit driver-only issuance details for hosts. A host needs the current live version to submit a code. Never put the code itself in market data, logs, browser storage or retry receipts. A successful issuance replay returns 409 `code_already_issued`. Refresh and explicitly replace a lost code when allowed.
+
+Register literal POST routes before the existing generic action matcher. Derive the actor from the session, enforce all guards on writes and return the same summary on completion retry. Keep measured energy null and preserve the original estimate. The sample report illustrates an alternative path, independent of the successful visit.
