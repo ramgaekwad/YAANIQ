@@ -6,15 +6,16 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>YAANIQ · Pune charging</title>
   <link rel="stylesheet" href="/style.css">
-  <link rel="icon" href="/bolt.svg">
+  <link rel="icon" href="/images/yaaniq.png">
+  <link rel="stylesheet" href="/desktop.css">
 </head>
 
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header>
-    <a class="brand" href="#explore"><img src="/bolt.svg" alt="">YAANIQ</a>
+    <a class="brand" href="#explore"><img src="/images/yaaniq.png" alt="">YAANIQ</a>
     <nav aria-label="Primary">
-      <a href="#explore">Explore</a>
+      <a href="#explore">Explore chargers</a>
       <a href="#bookings">My bookings</a>
       <a href="#host">Host space</a>
       <a href="#alerts" id="nav-alerts">Alerts</a>
@@ -24,7 +25,8 @@
   <main id="main" tabindex="-1" aria-busy="true"><p role="status">Loading chargers…</p></main>
   <dialog aria-modal="true" aria-labelledby="dialog-title"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
-  <script src="/market.js"></script>
+  <script defer src="/market.js"></script>
+  <script defer src="/visits.js"></script>
 </body>
 
 </html>

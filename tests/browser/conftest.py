@@ -24,11 +24,14 @@ def browser():
 
 
 @pytest.fixture
-def server(tmp_path):
+def market_clock():
+    return [datetime(2026, 12, 17, 9, tzinfo=IST)]
+
+
+@pytest.fixture
+def server(tmp_path, market_clock):
     # Thursday, so tomorrow is Friday regardless of the runner's time zone.
-    app = create_market(
-        tmp_path / "browser.db", lambda: datetime(2026, 12, 17, 9, tzinfo=IST)
-    )
+    app = create_market(tmp_path / "browser.db", lambda: market_clock[0])
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

@@ -32,6 +32,7 @@ Use Python 3.13 and PowerShell from the repository root. Skip the first two comm
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/market-requirements.txt
 node --check web/market.js
+node --check web/visits.js
 .\.venv\Scripts\python.exe -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider
 .\.venv\Scripts\python.exe -m uvicorn backend.market:app --host 127.0.0.1 --port 8010
 ```
@@ -42,6 +43,7 @@ On macOS or Linux, create the environment with `python3.13 -m venv .venv`, insta
 python3.13 -m venv .venv
 .venv/bin/python -m pip install -r backend/market-requirements.txt
 node --check web/market.js
+node --check web/visits.js
 .venv/bin/python -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider
 .venv/bin/python -m uvicorn backend.market:app --host 127.0.0.1 --port 8010
 ```
@@ -58,6 +60,7 @@ python -m playwright install --only-shell chromium
 ruff check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
 ruff format --check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
 node --check web/market.js
+node --check web/visits.js
 python -B -m pytest tests/unit tests/integration tests/test_market.py tests/browser -q -p no:cacheprovider
 ```
 
@@ -73,6 +76,20 @@ See the [Phase 1 verification report](docs/PHASE_1_COMPLETION_REPORT.md) for loc
 4. **Driver** — Refresh My bookings. Confirmed means the slot is reserved. Cancel to release it. No payment action is required.
 
 Seeded homes confirm immediately. Public listings are for discovery only. For host approval, use a home you created with the other account.
+
+## Try a simulated visit
+
+Configure [the local visit key](docs/API_CONTRACTS.md#local-visit-setup) before starting the server. For a disposable database in a macOS or Linux shell, run the following once in the shell that starts Uvicorn.
+
+```sh
+export YAANIQ_VISIT_KEYS="$(python3 -c 'import json,secrets; print(json.dumps(dict(local=secrets.token_hex(32))))')"
+```
+
+Keep the same key across restarts when reusing a database. Use two signed-in browser profiles and a host-created listing. Seeded homes have no attending host.
+
+1. In **My bookings**, open the confirmed booking near arrival and choose **Get arrival code**. The code appears once and lasts up to five minutes.
+2. During the booked interval, refresh **Host space**, choose **Verify arrival**, and enter the six digits. Check the version with the driver first.
+3. Choose **Finish visit** from the host account. Both accounts can open **Session summary** and **Visit history** after refreshing.
 
 ## Project files
 

@@ -294,3 +294,48 @@ def test_failed_form_and_logout_refresh(profile):
     expect(page.locator("#account")).to_have_text("Sign in")
     page.click("#retry")
     expect(page.locator("#enter")).to_be_visible()
+
+
+def test_desktop_visit(profile, market_clock, monkeypatch):
+    market_clock[0] = market_clock[0].replace(hour=14)
+    monkeypatch.setenv("YAANIQ_VISIT_KEYS", '{"test":"' + "ab" * 32 + '"}')
+    host = User(profile(1440), 1440, "host")
+    driver = User(profile(1280), 1280, "driver")
+    host.visit("host")
+    host.activate("#publish")
+    host.fill("title", "Demo Court")
+    host.save()
+    driver.request()
+    host.page.reload()
+    host.save('[data-action="bookings/1/accept"]')
+    market_clock[0] = market_clock[0].replace(day=18, hour=10)
+    driver.page.reload()
+    driver.activate('[data-visit="code"]')
+    driver.activate("dialog form .primary")
+    digits = driver.page.locator("#arrival strong").inner_text()
+    assert len(digits) == 6
+    driver.page.keyboard.press("Escape")
+    expect(driver.page.locator("#arrival")).to_have_count(0)
+    host.page.reload()
+    host.activate('[data-visit="start"]')
+    host.fill("code", digits)
+    host.save()
+    expect(host.page.locator("[data-elapsed]")).to_be_visible()
+    market_clock[0] = market_clock[0].replace(hour=11)
+
+    def drop_after_commit(route):
+        assert route.fetch().ok
+        route.abort()
+
+    host.page.route("**/api/bookings/1/complete", drop_after_commit, times=1)
+    host.activate('[data-visit="complete"]')
+    host.save()
+    driver.page.reload()
+    for user in (driver, host):
+        user.activate('[data-visit="summary"]')
+        summary = user.page.locator("dialog")
+        expect(summary).to_contain_text("Original estimate ₹120")
+        expect(summary).to_contain_text("Energy not measured")
+        expect(summary).to_contain_text("11:00 IST")
+        fits(user.page)
+    assert driver.page.locator("dialog").inner_text() == summary.inner_text()
