@@ -8,7 +8,7 @@ import pytest
 
 def fits(page):
     for element in page.locator(
-        "html, header, dialog[open], .dash, .actions, .sched-row"
+        "html, header, nav, dialog[open], .dash, .actions, .sched-row"
     ).all():
         assert element.evaluate("el => el.scrollWidth <= el.clientWidth + 1"), (
             element.inner_text()
@@ -204,6 +204,22 @@ def test_booking_journey(profile, width):
     winner.sign_in()
     expect(winner.page.locator("article")).to_contain_text("Cancelled")
     winner.logout()
+
+
+def test_mobile_nav_with_unread_alerts(profile):
+    page = profile(320)
+    state = page.request.get("/api/market").json()
+    state["user"] = "anya"
+    state["notifications"] = [{"read_at": None} for _ in range(12)]
+    page.route("**/api/market", lambda route: route.fulfill(json=state))
+    page.goto("/#bookings")
+    expect(page.locator("#nav-alerts .badge")).to_have_text("12")
+    for width in (320, 360, 390):
+        page.set_viewport_size({"width": width, "height": 800})
+        fits(page)
+        for link in page.locator("nav a").all():
+            expect(link).to_be_in_viewport(ratio=1)
+            assert link.evaluate("el => el.scrollHeight <= el.clientHeight + 1")
 
 
 def test_filters_empty_results_and_focus(profile):
