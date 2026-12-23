@@ -111,3 +111,68 @@ article button:first-letter {text-transform:uppercase}
 }
 #reconnect {width:100%;border-radius:0;background:#fef3c7}
 article:focus {outline:3px solid var(--green);outline-offset:2px}
+
+/* Explore uses the same filtered units for the directory and the illustration. */
+.fresh-row {display:flex;align-items:center;justify-content:space-between;gap:6px;margin:-6px 20px 12px;font-size:12px;color:var(--muted)}
+.fresh-row button {font-size:12px;padding:5px 8px;background:transparent;border:0;color:var(--green)}
+#freshness::before {content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--teal);margin-right:6px}
+#freshness.stale {color:#92400e}
+#freshness.stale::before {background:#d97706}
+#canvas {background:none;transition:none;touch-action:none;cursor:grab}
+#canvas:active {cursor:grabbing}
+#canvas:focus-visible {outline:3px solid var(--green);outline-offset:-4px}
+#base-map {position:absolute;inset:0;width:100%;height:100%;user-select:none}
+.pin-group {position:absolute;transform:translate(-50%,-50%) scale(var(--inverse,1));display:grid;gap:3px;justify-items:center}
+.pin-group:has(.pin:nth-child(3)) {max-height:102px;overflow-y:auto;background:#ffffffeb;border-radius:16px;padding:5px}
+.pin-group:focus-within,.pin-group:hover {z-index:3}
+.pin-group .pin {position:relative;transform:none;white-space:nowrap}
+.pin-group .pin:focus-visible {outline-offset:-2px}
+#map-fallback {display:none}
+#map[data-state=failed] {background:#eff3f8;display:grid;place-items:center}
+#map[data-state=failed] > :not(#map-fallback) {display:none}
+#map[data-state=failed] #map-fallback {display:block;padding:25px;text-align:center}
+#map-fallback h2 {margin:0}
+#map-fallback button {color:var(--green)}
+@media(max-width:720px) {
+  .fresh-row {order:3;margin:0 14px 10px}
+  #canvas {touch-action:pan-y}
+  .pin-group .pin {font-size:11px;padding:5px}
+}
+#layout fieldset {border:1px solid var(--line);border-radius:16px;margin:16px 0;padding:14px;min-width:0}
+#layout legend {font-weight:700;color:var(--green)}
+.connector-editor {display:grid;grid-template-columns:1fr 1fr auto;gap:10px;align-items:end;margin-bottom:12px}
+.connector-editor label {min-width:0}
+#layout [data-remove-unit] {border:none;color:#9b3524;margin-top:8px}
+#layout [data-add-unit],#layout [data-add-plug] {color:var(--green)}
+#search-state:not(:empty) {margin:0 18px 10px;color:var(--muted);font-size:13px;order:3}
+
+/* Street map positions come from projection. The SVG uses percentage positions. */
+#geography {position:absolute;inset:0}
+#map[data-mode=illustration] :is(#geography,.map-credit),
+#map[data-mode=street] #base-map {display:none}
+#map[data-mode=street] #canvas {pointer-events:none;touch-action:auto}
+#map[data-mode=street] .pin-group {pointer-events:auto}
+#map .pin-group[hidden], .pin-group.clustered .pin {display:none}
+#map .pin-group.clustered {background:none;overflow:visible;padding:0}
+.cluster {background:var(--ink);color:white;border:2px solid white;border-radius:24px;
+  white-space:nowrap;font-size:13px;box-shadow:0 3px 10px #19382e33}
+.cluster:hover {color:#c6f644}
+#map .demo {display:flex;align-items:center;gap:8px;max-width:calc(100% - 32px);font-size:12px}
+#retry-tiles {font-size:12px;color:var(--green);padding:4px 8px}
+.map-credit {position:absolute;bottom:0;right:0;background:#fffffff2;color:#16372d;
+  padding:3px 7px;font-size:11px;line-height:1.4;text-align:right}
+.map-credit a {text-decoration:underline}
+#map[data-mode=street] .preview {bottom:34px;left:22px}
+#map[data-mode=street] .zoom {bottom:34px}
+@media(max-width:720px){
+  #map .demo {left:10px;top:10px;font-size:11px;padding:8px 10px}
+  .map-credit {font-size:10px}
+  .cluster {padding:6px 8px;font-size:12px}
+}
+
+#near-radius[hidden] {display:none}
+#locate:not(.selected) {color:var(--green);background:var(--tint)}
+#location-state:not(:empty) {margin-top:9px;color:var(--muted);font-size:13px}
+#my-position {position:absolute;transform:translate(-50%,-50%);width:17px;height:17px;
+  background:#1368de;border:3px solid white;border-radius:50%;pointer-events:none;
+  box-shadow:0 0 0 9px #1368de24,0 1px 5px #0b17264d}

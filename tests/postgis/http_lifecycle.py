@@ -269,3 +269,137 @@ def test_code_expiry_replay_and_cancellation(market):
             ).fetchone()[0]
             == "revoked"
         )
+
+
+def test_host_units_and_discovery(market):
+    c, repo, now, h, d, x, station = market
+    path = f"/api/stations/{station}/units"
+
+    def inventory():
+        return next(
+            s["units"]
+            for s in c.get("/api/market", headers=h).json()["stations"]
+            if s["id"] == station
+        )
+
+    first = inventory()[0]
+    first.pop("unavailable")
+    first["connectors"].append(dict(plug="CCS2", kw=25))
+    layout = {"units": [first, dict(connectors=[dict(plug="Type 2", kw=11)])]}
+    assert c.put(path, headers=x, json=layout).status_code == 404
+    r = c.put(path, headers=h, json=layout)
+    r.raise_for_status()
+    a, b = sorted(r.json()["units"], key=lambda u: -len(u["connectors"]))
+    booking = dict(
+        station=station,
+        day="2026-12-24",
+        start=10,
+        hours=2,
+        unit_id=a["unit_id"],
+        connector_id=a["connectors"][0]["connector_id"],
+    )
+    key = c.post("/api/bookings", headers=d, json=booking).json()["id"]
+    action(c, h, key, "accept").raise_for_status()
+    assert c.put(path, headers=h, json={"units": [b]}).status_code == 409
+    assert (
+        c.patch(f"/api/stations/{station}", headers=h, json={"area": 1}).status_code
+        == 409
+    )
+    params = dict(
+        lat=18.54, lon=73.89, radius_km=1, day=booking["day"], start=11, plug="Type 2"
+    )
+
+    def found(**values):
+        response = c.get("/api/discovery", params=params | values)
+        response.raise_for_status()
+        return [i for i in response.json()["items"] if i["station"] == station]
+
+    assert [i["unit_id"] for i in found()] == [b["unit_id"]]
+    assert found(plug="CCS2") == []
+    assert found(start=12, plug="CCS2")[0]["unit_id"] == a["unit_id"]
+    assert found(min_kw=12) == found(max_price=59) == found(lat=18.59) == []
+    assert found()[0]["distance_km"] == 0
+    assert c.get("/api/discovery", params=params | {"lat": 120}).status_code == 422
+
+
+def test_private_arrival_access(market):
+    c, repo, now, h, d, x, station = market
+    edit = f"/api/stations/{station}/arrival-details"
+    body = {"entrance": "Demo gate B"}
+    assert c.put(edit, headers=h, json=body).status_code == 404
+    c.app.state.demo_arrivals = True
+    assert c.put(edit, headers=x, json=body).status_code == 404
+    c.put(edit, headers=h, json=body).raise_for_status()
+    booking = dict(station=station, day="2026-12-24", start=10, hours=1)
+    key = c.post("/api/bookings", headers=d, json=booking).json()["id"]
+    action(c, h, key, "accept").raise_for_status()
+    path = f"/api/bookings/{key}/arrival-details"
+    assert c.get(path, headers=d).status_code == 403
+    now[0] = now[0].replace(minute=45)
+    for actor, status in [({}, 401), (h, 403), (x, 403), (d, 200)]:
+        response = c.get(path, headers=actor)
+        assert response.status_code == status
+        assert response.headers["Cache-Control"] == "no-store"
+        for surface in ("/api/market", "/api/discovery"):
+            assert "Demo gate B" not in c.get(surface, headers=actor).text
+    assert response.json()["entrance"] == "Demo gate B"
+    action(c, d, key, "cancel").raise_for_status()
+    assert c.get(path, headers=d).status_code == 403
+
+
+def test_synthetic_radius_plan(trial_repo):
+    with trial_repo.connect() as db:
+        db.execute("""INSERT INTO stations(title,area,price,kind,plug,kw,buffer_minutes,opens,closes)
+            SELECT 'Sample',mod(i,8),60,'Home','Type 2',7,0,7,22 FROM generate_series(1,5000) i""")
+        db.execute("ANALYZE stations")
+        result = db.execute("""EXPLAIN (ANALYZE, FORMAT JSON) SELECT id FROM stations
+            WHERE archived=0 AND enabled=1 AND price<=100 AND
+            ST_DWithin(public_point,ST_SetSRID(ST_MakePoint(73.89,18.54),4326)::geography,500,false)""").fetchone()[
+            0
+        ][0]
+        assert result["Plan"]["Actual Rows"] == 626
+        print(
+            result["Plan"]["Node Type"],
+            result["Execution Time"],
+            "ms",
+            result["Plan"]["Actual Rows"],
+            "results",
+        )
+
+
+@pytest.mark.parametrize("active", [False, True])
+def test_arrival_window_end(market, active):
+    c, _, now, h, d, _, station = market
+    c.app.state.demo_arrivals = True
+    c.put(
+        f"/api/stations/{station}/arrival-details",
+        headers=h,
+        json={"entrance": "Demo gate C"},
+    ).raise_for_status()
+    slot = dict(station=station, day="2026-12-24", start=10, hours=1)
+    key = c.post("/api/bookings", headers=d, json=slot).json()["id"]
+    path = f"/api/bookings/{key}/arrival-details"
+    action(c, h, key, "accept").raise_for_status()
+    now[0] = now[0].replace(minute=44, second=59)
+    assert c.get(path, headers=d).status_code == 403
+    now[0] = now[0].replace(hour=10, minute=0, second=0)
+    if active:
+        code = action(c, d, key, "code").json()
+        action(
+            c, h, key, "start", {k: code[k] for k in ("version", "code")}
+        ).raise_for_status()
+    now[0] = now[0].replace(hour=11)
+    if active:
+        assert c.get(path, headers=d).status_code == 200
+        action(c, h, key, "complete").raise_for_status()
+    assert c.get(path, headers=d).status_code == 403
+
+
+def test_disposable_demo(monkeypatch):
+    from backend.app.repo.postgres.demo import create_demo
+
+    monkeypatch.delenv("YAANIQ_DEMO_GATES", raising=False)
+    with TestClient(create_demo()) as client:
+        state = client.get("/api/market").json()
+        assert state["unit_editor"] and not state["demo_arrivals"]
+        assert len(state["stations"]) == 8

@@ -94,3 +94,7 @@ The first importer targets a disposable assessment database only. Mint determini
 - Booking and visit commands lock the selected unit before sampling the server clock. Commands for an existing booking also serialize participant limits. Station edits lock the site's units in UUID order. Whole-market reconciliation still locks all units. Measure that cost before scaling inventory.
 - Reconcile expiry and overdue visits for the locked units, then run the command in a savepoint. Rejected HTTP commands preserve reconciliation. The exclusion constraint and unique open-session index provide a second check against conflicting writes.
 - Scope of this assessment is the application write path. Direct PostgreSQL writes do not yet have all the SQLite audit and immutability triggers. Do not use the assessment database as the authoritative store.
+
+### YAANIQ-305–307 · Trial schema v3
+
+Fresh runtime imports apply [0003_discovery.sql](../backend/app/repo/postgres/0003_discovery.sql). The importer seeds eight synthetic neighbourhood points before importing stations. A trigger derives each public geography from its area on insert and on location changes. Radius queries use PostGIS geography in metres. The separate arrival_details table accepts only three fictional gate labels. The local trial creates a new schema per launch. There is no in-place production migration or change to SQLite v4.

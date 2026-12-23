@@ -9,12 +9,13 @@ from ..services.units import SiteDay
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import visits
+from . import visits, discovery, inventory
 from ..core.clock import Clock
 from ..core.config import (
     AREAS,
     COOKIE_NAME,
     DEMO_HOST_NAME,
+    DEMO_POINTS,
     SESSION_TTL_SECONDS,
     cookie_secure,
 )
@@ -40,6 +41,7 @@ class Account(BaseModel):
 
 
 class StationCreate(Payload):
+    units: list[inventory.UnitSpec] | None = Field(None, min_length=1, max_length=16)
     title: str = Field(min_length=3, max_length=50)
     area: int = Field(ge=0, lt=len(AREAS))
     plug: Literal["Type 2", "CCS2"]
@@ -159,6 +161,8 @@ def _validate_live_bookings_against_listing(
 def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     """Create the marketplace APIRouter wired to the given repository and clock."""
     router = APIRouter()
+    router.include_router(discovery.routes(repo, clock))
+    router.include_router(inventory.routes(repo, clock, _require_user))
 
     @router.post("/api/account/{action}")
     def account(
@@ -276,6 +280,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             stations = []
             for row in station_rows:
                 item = dict(row)
+                lat, lon = DEMO_POINTS[item["area"]]
+                item["public_point"] = {"lat": lat, "lon": lon}
                 if hasattr(db, "inventory"):
                     item["units"] = db.inventory(item["id"])
                     for unit in item["units"]:
@@ -311,8 +317,19 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                         ).fetchall(),
                     )
                 )
+                configured = (
+                    {r[0] for r in db.execute("SELECT station FROM arrival_details")}
+                    if request.app.state.demo_arrivals and hasattr(db, "inventory")
+                    else set()
+                )
                 for booking in bookings:
                     booking["visit"] = visits.Visit(db, now, booking["id"], uid).view()
+                    if (
+                        booking["station"] in configured
+                        and booking["driver"] == uid
+                        and inventory.visible(booking, now)
+                    ):
+                        booking["visit"]["allowed_actions"].append("arrival-details")
                 notifications = list(
                     map(
                         dict,
@@ -343,6 +360,10 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             return {
                 "user": user["name"] if user else None,
                 "areas": AREAS,
+                "discovery": True,
+                "unit_editor": hasattr(db, "inventory"),
+                "demo_arrivals": request.app.state.demo_arrivals
+                and hasattr(db, "inventory"),
                 "now": now.isoformat(),
                 "stations": stations,
                 "bookings": bookings,
@@ -372,6 +393,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     data.buffer_minutes,
                 ),
             ).fetchone()[0]
+            if data.units is not None:
+                inventory.save_layout(db, key, data.units)
             for wd in range(7):
                 db.execute(
                     """INSERT INTO station_schedules

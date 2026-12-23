@@ -46,7 +46,7 @@ class PrivateRoute(APIRoute):
 
         async def guarded(request):
             try:
-                if request.method == "POST":
+                if request.method in ("POST", "PUT"):
                     origin = request.headers.get("origin")
                     if origin is not None and origin != str(request.base_url).rstrip(
                         "/"

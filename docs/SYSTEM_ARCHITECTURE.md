@@ -33,7 +33,13 @@ Keep a single FastAPI deployment. Separate booking transitions, clock checks and
 
 Adopt PostgreSQL and PostGIS with versioned migrations. Model stations, independently reservable units and compatible connectors. Filter on compatibility, location, opening windows and occupancy before requesting routes. Keep exact home coordinates in restricted responses. Use a list fallback during map outages.
 
-Decide on a map provider after comparing coverage, licensing and cost. A TypeScript client is an option if UI complexity warrants it. This phase does not require a framework rewrite.
+[Explore](../web/map.js) uses locally hosted MapLibre GL JS 5.24.2 with OpenFreeMap Positron. Map requests are restricted to `https://tiles.openfreemap.org` and omit credentials. The page restricts network connections and images with a content security policy. Keep the visible credits for OpenFreeMap, OpenMapTiles and OpenStreetMap. The [public service](https://openfreemap.org/) has no uptime guarantee.
+
+FastAPI supplies synthetic public neighbourhood points for both the initial market snapshot and filtered discovery. The renderer projects longitude first, then latitude. DOM buttons share unit IDs with the list. Overlapping neighbourhoods form zoomable groups, while units sharing one point stay separately selectable. If WebGL, style or tile loading fails, the local SVG and the list remain available. Geocoding and routing remain disabled.
+
+[Nearby search](../web/nearby.js) asks the browser for one location reading after an explicit click. It keeps rounded coordinates in memory on Explore and ignores callbacks after cancellation. The browser applies a Haversine distance filter to the public points returned by the marketplace or discovery API. Both pins and cards use the resulting units. Device coordinates never enter discovery parameters, map data sources or browser storage. The map fits a whole-kilometre area around a public point and draws a local position indicator. Ordinary tile requests can disclose the viewed region to OpenFreeMap. The offline illustration has no geographic projection, so it omits this indicator.
+
+A TypeScript client is an option if UI complexity warrants it. This phase does not require a framework rewrite.
 
 ## Phase 4 — Trust and operations
 

@@ -9,7 +9,7 @@ function visitCard(b) {
     code: v.code_state === 'live' ? 'Replace code' : 'Get arrival code',
     start: 'Verify arrival', complete: 'Finish visit', summary: 'Session summary',
     report: b.status === 'Active' ? 'Report interruption' : 'Report absent host',
-    history: 'Visit history'
+    'arrival-details': 'Demo entrance', history: 'Visit history'
   }
   let note = ({
     Declined: 'This request was declined. You can choose another slot.',
@@ -39,7 +39,7 @@ function visitCard(b) {
   }).join('')
   return `<article tabindex="-1" id="booking-${b.id}"><div>
     <span class="tag">${esc(b.status)}</span> <small>#${b.id} · ${esc(b.plug || '')} ${b.kw || ''} kW</small>
-    <strong>${esc(b.title)}</strong>
+    <strong>${esc(b.title)}</strong>${b.unit_id ? `<small>Unit ${esc(b.unit_id.slice(-6))} · Connector ${esc(b.connector_id.slice(-6))}</small>` : ''}
     <p>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST · Estimated cost ₹${b.amount}</p>
     ${note ? `<p>${note}</p>` : ''}</div><div class="actions">${buttons}</div></article>`
 }
@@ -64,7 +64,33 @@ async function visitAction(button) {
   const b = data.bookings.find(item => item.id === +button.dataset.id)
   if (!b?.visit.allowed_actions.includes(op)) return
   const path = 'bookings/' + b.id + '/' + op
-  const context = `<p>#${b.id} · ${esc(b.title)}<br>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST</p>`
+  const context = `<p>#${b.id} · ${esc(b.title)}${b.unit_id ? ' · Unit ' + esc(b.unit_id.slice(-6)) + ' · ' + esc(b.plug) : ''}<br>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST</p>`
+  if (op === 'arrival-details') {
+    pending = true
+    const details = await api(path, undefined, 'GET')
+    if (document.hidden) return
+    popup('Fictional entrance', context + `<p id="private-entrance">${esc(details.entrance)}</p>`,button)
+    const target = $('#private-entrance')
+    const clear = () => { if (target.isConnected) closeModal() }
+    const timer = setTimeout(clear,10000)
+    const recheck = async () => {
+      try {
+        const next = await api(path, undefined, 'GET')
+        if (next.entrance !== target.textContent) clear()
+        else if (target.isConnected) check = setTimeout(recheck,2000)
+      } catch { clear() }
+    }
+    let check = setTimeout(recheck,2000)
+    window.addEventListener('offline',clear)
+    document.addEventListener('visibilitychange',clear)
+    modal.addEventListener('close',() => {
+      clearTimeout(timer)
+      clearTimeout(check)
+      window.removeEventListener('offline',clear)
+      document.removeEventListener('visibilitychange',clear)
+    },{once:true})
+    return
+  }
   if (op === 'history' || op === 'summary') {
     pending = true
     const result = await api(path, undefined, 'GET')

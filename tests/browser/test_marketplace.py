@@ -221,11 +221,17 @@ def test_filters_empty_results_and_focus(profile):
     expect(page.locator(".spot")).to_have_count(3)
     page.select_option("#plug", "CCS2")
     expect(page.locator(".spot")).to_have_count(2)
+    stations = page.request.get("/api/market").json()["stations"]
+    expected = [
+        s["units"][0]["unit_id"] if "units" in s else str(s["id"])
+        for s in stations
+        if s["id"] in (2, 5)
+    ]
     for selector in [".spot", ".pin"]:
         ids = page.locator(selector).evaluate_all(
             "nodes => nodes.map(n => n.dataset.spot)"
         )
-        assert ids == ["2", "5"]
+        assert ids == expected
         origin = page.locator(selector).last
         origin.focus()
         page.keyboard.press("Enter")
@@ -382,3 +388,61 @@ def test_visit_expiry(profile, market_clock, approved):
         expect(card).to_contain_text("Expired")
         expect(card.locator("button")).to_have_count(1)
         expect(card.locator("button")).to_have_text("Visit history")
+
+
+@pytest.mark.parametrize("server", [True], indirect=True)
+def test_postgres_unit_editor(profile, trial_repo, server, market_clock):
+    if trial_repo is None:
+        pytest.skip("Run this journey with the PostGIS service")
+    market_clock[0] = market_clock[0].replace(hour=12)
+    host = User(profile(1440), 1440, "layout_host")
+    driver = User(profile(1440), 1440, "layout_driver")
+    host.visit("host")
+    host.activate("#publish")
+    host.fill("title", "Twin Court")
+    host.save()
+    host.activate("[data-units]")
+    h = host.page
+    h.click("[data-add-plug]")
+    h.locator(".type").last.select_option("CCS2")
+    h.click("[data-add-unit]")
+    host.save()
+    expect(h.locator("[data-units]")).to_contain_text("2")
+    host.activate("[data-entrance]")
+    host.select("entrance", 1)
+    host.save()
+    driver.visit("explore")
+    p = driver.page
+    p.get_by_role("searchbox").fill("Twin Court")
+    expect(p.locator(".spot")).to_have_count(2)
+    p.select_option("#plug", "CCS2")
+    p.fill("#date", "2026-12-18")
+    p.select_option("#time", "10")
+    with p.expect_response("**/api/discovery?*"):
+        p.click("#search")
+    expect(p.locator(".spot")).to_have_count(1)
+    p.click(".spot")
+    expect(p.locator("select[name=connector]")).to_contain_text("CCS2")
+    driver.save()
+    expect(p.locator("article")).to_contain_text("CCS2")
+    host.page.reload()
+    host.save('[data-action="bookings/1/accept"]')
+    driver.activate('nav a[href="#explore"]')
+    expect(p.locator(".empty")).to_be_visible()
+    p.select_option("#plug", "Type 2")
+    expect(p.locator(".spot")).to_have_count(1)
+    market_clock[0] = market_clock[0].replace(day=18, hour=9, minute=45)
+    driver.visit("bookings")
+    other = p.context.new_page()
+    other.goto("/#bookings")
+    other.on("dialog", lambda dialog: dialog.accept())
+    p.bring_to_front()
+    driver.activate('[data-visit="arrival-details"]')
+    expect(p.locator("#private-entrance")).to_have_text("Demo gate B")
+    with p.expect_response(
+        lambda r: r.url.endswith("/api/bookings/1/arrival-details") and r.status == 403,
+        timeout=6000,
+    ):
+        other.click('[data-action="bookings/1/cancel"]', timeout=5000)
+    expect(other.locator("#booking-1")).to_contain_text("Cancelled")
+    expect(p.locator("#private-entrance")).to_have_count(0)

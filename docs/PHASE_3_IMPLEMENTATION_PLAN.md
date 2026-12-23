@@ -1,19 +1,25 @@
 # Phase 3 implementation plan — Real maps and charging units
 
-**Implementation in progress · 23 December 2026**  
+**Local assessment · 23 December 2026**
 [Requirements R09–R10](PRD.md#acceptance-criteria) · [Tests T09–T11](TESTING_STRATEGY.md#phases-35--planned-release-checks) · [Risks K06–K07](RISK_REGISTER.md) · [Team roles](TEAM_RESPONSIBILITIES.md)
 
 ## Progress on 23 December 2026
 
 | Step | Local evidence | Still open |
 | --- | --- | --- |
-| YAANIQ-301 | [Fixture](phase3_examples.json), [API proposal](API_CONTRACTS.md#phase-3-discovery-contract--yaaniq-301), [unit rules](../backend/app/services/units.py) and three contract tests. Baseline T01–T08 passed locally. | Joint contract review, integrated revision and hosted CI. The current SQLite API is unchanged. |
+| YAANIQ-301 | [Fixture](phase3_examples.json), [API proposal](API_CONTRACTS.md#phase-3-discovery-contract--yaaniq-301), [unit rules](../backend/app/services/units.py) and three contract tests. Baseline T01–T08 passed locally. | Joint contract review, integrated revision and hosted CI. SQLite retains station-only bookings. |
 | YAANIQ-302 | [Assessment schema](../backend/app/repo/postgres/0001_units.sql) and [v4 importer](../backend/app/repo/postgres/import_v4.py) tested in isolated PostGIS. Fresh schema, populated import, forced rollback and import from SQLite backup passed. | Review before any switch. The assessment schema does not implement all SQLite lifecycle triggers or application writes. |
-| YAANIQ-303 | [PostgreSQL repository](../backend/app/repo/postgres/runtime.py) integrated with FastAPI. [HTTP tests](../tests/postgis/http_lifecycle.py) cover unit selection, concurrent approvals and starts, late cancellation, midnight buffers, expiry after locking, code revocation and completion replay. | Keep SQLite as default pending review. Multi-unit setup currently uses test fixtures. Host controls and driver unit selection belong to 306 and 308. |
+| YAANIQ-303 | [PostgreSQL repository](../backend/app/repo/postgres/runtime.py) integrated with FastAPI. [HTTP tests](../tests/postgis/http_lifecycle.py) cover unit selection, concurrent approvals and starts, late cancellation, midnight buffers, expiry after locking, code revocation and completion replay. | Keep SQLite as default pending review. See 306 and 308 for browser coverage. |
+| YAANIQ-304 | [Explore](../web/discovery.js) uses a shared filtered collection for list cards and grouped pins. The [T09 tests](../tests/browser/test_discovery.py) use the two-unit fixture and a local map outage. | [MapLibre and OpenFreeMap](../web/map.js) are integrated for the demo. Retain the local illustration during outages. |
+| YAANIQ-305 | [Discovery API](../backend/app/api/discovery.py) supports neighbourhoods, distance, connector and slot filters. | Measure full request latency under load. |
+| YAANIQ-306 | [Host editor](../web/inventory.js) manages units and connectors in the PostgreSQL trial. The station area controls its public point. | SQLite retains one implicit unit. |
+| YAANIQ-307 | The [fictional entrance trial](../backend/app/api/inventory.py) checks identity, server time and booking state. | Disclosure policy and T10 review pending. Disabled by default. |
+| YAANIQ-308 | [Chrome journeys](../tests/browser/test_marketplace.py) exercise the host editor, driver selection and independent availability. | Repeat with approved geography and suppliers. |
+| YAANIQ-309 | [Verification report](PHASE_3_COMPLETION_REPORT.md) records the local decision. | Hosted CI and both reviews pending. |
 
-**Local verification.** The backend suite passed 68 tests. Both SQLite and PostgreSQL passed the same 11 Chrome journeys. Two migration and database tests plus five PostgreSQL HTTP tests passed separately. The multi-unit cases use FastAPI requests. Browser checks still exercise the single-connector interface. Hosted CI remains unverified.
+**YAANIQ-303 verification.** The backend suite passed 68 tests. Both SQLite and PostgreSQL passed the same 11 Chrome journeys. Two migration and database tests plus five PostgreSQL HTTP tests passed separately. The multi-unit cases use FastAPI requests. The 303 browser checks exercised the single-connector interface. Hosted CI remains unverified.
 
-The [migration rehearsal](TESTING_STRATEGY.md#phase-3-local-assessment) and [HTTP and browser tests](TESTING_STRATEGY.md#phase-3-http-and-browser-regression) reproduce this milestone. No tile provider or precise-location disclosure has been enabled.
+The [migration rehearsal](TESTING_STRATEGY.md#phase-3-local-assessment) and [HTTP and browser tests](TESTING_STRATEGY.md#phase-3-http-and-browser-regression) reproduce this milestone. The demo now loads free Positron tiles from OpenFreeMap. Precise-location disclosure remains disabled.
 
 ## What a driver and host should be able to do
 
@@ -32,7 +38,7 @@ Agree on these decisions before merging the affected work. The defaults below ar
 | Decision | Proposed starting point | Evidence and owner |
 | --- | --- | --- |
 | Database | Evaluate PostgreSQL with PostGIS against a disposable SQLite v4 copy | A demonstrates migration, rollback and independent connection tests before switching the default |
-| Map and data suppliers | Evaluate MapLibre GL JS with a separately selected tile source. Start with a local neighbourhood index. | B compares Pune coverage, attribution, licensing, quotas, cost, outage behaviour and data sent to each supplier |
+| Map and data suppliers | Use MapLibre GL JS with OpenFreeMap and the local neighbourhood index for the demo. | B compares Pune coverage, attribution, licensing, quotas, cost, outage behaviour and data sent to each supplier |
 | Location disclosure | Keep precise access disabled until the team approves a visibility window. Test the proposed policy below with fictional locations. | Both review public and participant payloads, logs and revocation |
 | Freshness | Mark an availability snapshot stale after 60 seconds or immediately after refresh failure | B tests the threshold with a controlled clock. A measures request volume and query time before tuning |
 

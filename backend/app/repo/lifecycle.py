@@ -80,11 +80,13 @@ def blocked(db, unit_id, buffer, now, key):
 
 
 def conflict(db, unit_id, buffer, now, day, start, end, exclude=None):
+    busy = occupancy(db, unit_id, buffer, now, exclude)
+    return overlaps_busy(busy, buffer, day, start, end)
+
+
+def overlaps_busy(busy, buffer, day, start, end):
     a, b = slot_instants(day, start, end)
-    return any(
-        y is None or intervals_overlap(a, b, x, y, buffer)
-        for x, y in occupancy(db, unit_id, buffer, now, exclude)
-    )
+    return any(y is None or intervals_overlap(a, b, x, y, buffer) for x, y in busy)
 
 
 def get_station_day_window(

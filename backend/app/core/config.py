@@ -38,3 +38,16 @@ SESSION_TTL_SECONDS = 86400
 def cookie_secure() -> bool:
     """Enable Secure cookie flag outside localhost development when configured."""
     return os.getenv("YAANIQ_COOKIE_SECURE", "").lower() in {"1", "true", "yes"}
+
+
+# Synthetic public neighbourhood anchors in AREAS order, never home locations.
+DEMO_POINTS = (
+    (18.54, 73.89),
+    (18.55, 73.90),
+    (18.54, 73.88),
+    (18.57, 73.91),
+    (18.56, 73.88),
+    (18.53, 73.93),
+    (18.55, 73.87),
+    (18.51, 73.88),
+)

@@ -130,9 +130,9 @@ New errors use a string detail compatible with the current UI and a stable machi
 
 ## Phase 3 discovery contract — YAANIQ-301
 
-Proposed wire format for [R09 and R10](PHASE_3_IMPLEMENTATION_PLAN.md). These examples describe the next API revision. The running SQLite routes retain their current behaviour. Use [the fictional fixture](phase3_examples.json) for contract tests. Its public point represents a neighbourhood and must never be used for directions.
+Original fixture for [R09 and R10](PHASE_3_IMPLEMENTATION_PLAN.md). See the implementation notes below for runtime differences. Use [the fictional fixture](phase3_examples.json) for contract tests. Its public point represents a neighbourhood and must never be used for directions.
 
-- `GET /api/discovery?area=0&plug=Type%202&day=2026-12-24&start=11&hours=1` returns the fixture's `response` at the supplied test clock. Times are IST, the area is the existing zero-based index and amounts are whole INR. The initial slice covers neighbourhood and connector filtering for a scheduled slot. Radius, price and power filters follow in 305.
+- `GET /api/discovery?area=0&plug=Type%202&day=2026-12-24&start=11&hours=1` returns the fixture's `response` at the supplied test clock. Times are IST, the area is the existing zero-based index and amounts are whole INR. The initial slice covers neighbourhood and connector filtering for a scheduled slot.
 - Return one item per available unit with only its matching connectors. A unit with two compatible plugs still gets one card. Use `unit_id` for selection and the same results for map and list. A valid empty search returns 200 with an empty array. A failed search must not be represented as zero results. Public fixtures remain view-only.
 - Treat results as stale at 60 seconds or on a failed refresh. Map failure alone leaves discovery usable. Public responses exclude private geography, booking IDs, occupancy details and driver identity. The disabled arrival-details feature stays closed pending disclosure review.
 - `POST /api/bookings` adds paired UUID fields `unit_id` and `connector_id` to the existing body. Omit both only for one unit with one connector. A partial or mismatched selection returns 422. A stale slot returns 409. Check ownership, current rate and availability again in the write transaction. Existing bookings and visit summaries keep their original amount.
@@ -143,4 +143,12 @@ The fixture reserves A at ₹60/hour before changing the rate to ₹85. At 11:00
 
 The optional repository supports the booking request above. On `GET /api/market`, stations include `units[]` with `unit_id`, `buffer_minutes`, `unavailable` and `connectors[]`. Each connector has `connector_id`, `plug` and `kw`. A unit's unavailable flag indicates an overdue visit. A station is unavailable for this reason only if all units are overdue. Check the selected interval separately. Busy rows and participant bookings include the unit and connector identifiers. Approval, cancellation, visit and summary routes retain their booking ID paths.
 
-SQLite keeps its existing implicit single unit and rejects explicit unit selections. The new discovery endpoint and browser unit picker are scheduled for later tickets.
+SQLite keeps its existing implicit single unit and rejects explicit unit selections.
+
+### YAANIQ-305–308 · Local discovery and inventory
+
+- `GET /api/discovery` accepts optional `area` (0–7), `radius_km` (positive, up to 50), `plug`, `min_kw`, `max_price` (hourly INR), `day`, `start` and `hours` (1–4). Use a neighbourhood or a pair of public `lat` and `lon` values with radius. Never supply a home location. Start requires a date. An omitted start searches all eligible hours on the date.
+- Each station on `GET /api/market` includes the same `public_point` object with numeric `lat` and `lon` as discovery. These are synthetic points shared by an entire neighbourhood.
+- The envelope contains `items`, `checked_at`, `now` and `fictional`. An undated search returns null for `starts` and `available`. A dated search returns available units with matching start hours. Check `bookable` separately for public examples. SQLite IDs for implicit units and connectors are null. Distance is null without a radius.
+- PostgreSQL owners use `PUT /api/stations/{id}/units` with a complete `units` array (1–16 entries). Each contains `buffer_minutes` (0, 15 or 30) and 1–8 `connectors` with `plug` and `kw`. Preserve existing UUIDs and omit IDs for additions. Live bookings restrict changes and historical references prevent deletion. Station creation also accepts this optional array alongside the original fields.
+- The optional demo accepts only `{"entrance":"Demo gate A"}` or the B or C variants on owner `PUT /api/stations/{id}/arrival-details`. Only the assigned driver may read `GET /api/bookings/{id}/arrival-details` during an Active visit or a Confirmed reservation from 15 minutes before start until the exclusive end. Responses disable caching. Both routes default to disabled.

@@ -109,8 +109,8 @@ class PostgresRepo(MarketRepo):
 
     def init_schema(self, clock):
         with self.connect() as db:
-            if db.execute("SELECT version FROM schema_version").fetchone()[0] != 2:
-                raise RuntimeError("Expected Phase 3 schema v2")
+            if db.execute("SELECT version FROM schema_version").fetchone()[0] != 3:
+                raise RuntimeError("Expected Phase 3 schema v3")
 
     @contextmanager
     def connect_with_expiry(self, clock, *, booking=None, station=None, unit=None):

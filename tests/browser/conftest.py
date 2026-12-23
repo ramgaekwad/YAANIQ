@@ -30,10 +30,13 @@ def market_clock():
 
 
 @pytest.fixture
-def server(tmp_path, market_clock, trial_repo):
+def server(tmp_path, market_clock, trial_repo, request):
     # Thursday, so tomorrow is Friday regardless of the runner's time zone.
     app = create_market_app(
-        tmp_path / "browser.db", lambda: market_clock[0], repo=trial_repo
+        tmp_path / "browser.db",
+        lambda: market_clock[0],
+        repo=trial_repo,
+        demo_arrivals=getattr(request, "param", False),
     )
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
@@ -62,11 +65,15 @@ def profile(browser, server):
     contexts = []
     errors = []
 
-    def create(width):
+    def create(width, *, street=False):
         context = browser.new_context(
             base_url=server, viewport={"width": width, "height": 800}
         )
         contexts.append(context)
+        # No live tile traffic in CI. Most journeys exercise the local fallback.
+        if not street:
+            context.route("**/vendor/maplibre-gl/maplibre-gl.js", lambda r: r.abort())
+        context.route("https://tiles.openfreemap.org/**", lambda r: r.abort())
         page = context.new_page()
         page.on("pageerror", lambda error: errors.append(str(error)))
         page.on("dialog", lambda dialog: dialog.accept())

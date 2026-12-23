@@ -18,6 +18,7 @@ def create_market_app(
     clock: Clock = system_clock,
     *,
     repo: MarketRepo | None = None,
+    demo_arrivals: bool = False,
 ) -> FastAPI:
     """Build a configured FastAPI marketplace application."""
     repo = repo or MarketRepo(db_path)
@@ -30,6 +31,7 @@ def create_market_app(
         yield
 
     api = FastAPI(title="YAANIQ Charging", lifespan=lifespan)
+    api.state.demo_arrivals = demo_arrivals
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
     api.include_router(build_router(repo, clock))
     api.mount("/", StaticFiles(directory=ROOT / "web", html=True))

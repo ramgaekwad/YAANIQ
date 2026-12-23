@@ -100,4 +100,10 @@ def import_script(rows, schema, *, runtime=False):
             )
     if runtime:
         yield Path(__file__).with_name("0002_runtime.sql").read_text()
+        from ...core.config import DEMO_POINTS
+
+        yield Path(__file__).with_name("0003_discovery.sql").read_text()
+        for area, (lat, lon) in enumerate(DEMO_POINTS):
+            yield f"INSERT INTO demo_areas VALUES ({area},ST_SetSRID(ST_MakePoint({lon},{lat}),4326)::geography);"
+        yield "UPDATE stations SET area=area;"
     yield "COMMIT;"

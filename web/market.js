@@ -12,7 +12,6 @@ const paths = {
 }
 const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const icon = k => '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="' + paths[k] + '"/></svg>'
-const coords = [[47, 56], [72, 37], [28, 43], [79, 15], [46, 22], [84, 71], [16, 64], [35, 84]]
 const hour = n => String(n).padStart(2, '0') + ':00'
 const station = id => data?.stations.find(s => s.id === id)
 const options = (arr, value) => arr.map(([v, l]) => '<option value="' + esc(v) + '" ' + (String(v) === String(value) ? 'selected' : '') + '>' + esc(l) + '</option>').join('')
@@ -22,7 +21,7 @@ const instantMs = (dayIso, h) => Date.parse(dayIso + 'T00:00:00Z') + h * 3600000
 let clockOffset = 0
 let filters = {}, sort = '', slot = {}, hostTab = 'Overview', bookingTab = 'All'
 const photo = s => '/images/' + (s.kind === 'Public' ? 'parking' : ['courtyard', 'bungalow', 'parking'][s.area % 3]) + '.jpg'
-let data, query = '', kind = 'All', plug = '', selected, zoom = 1, toastTimer, page, pending = false
+let data, query = '', kind = 'All', plug = '', selected, toastTimer, page, pending = false
 let refreshSeq = 0, authEpoch = 0, refreshController = null, lastTrigger = null
 
 function notify(text) {
@@ -38,6 +37,7 @@ function syncWriteControls() {
 }
 function markStale() {
   reconnect.hidden = false
+  updateFreshness()
   syncWriteControls()
   if ($('#arrival')) closeModal()
 }
@@ -54,7 +54,7 @@ async function api(path, body, method = 'POST', signal, key) {
   }
   const res = await fetch('/api/' + path, opts)
   const json = await res.json().catch(() => ({}))
-  if (!res.ok) throw Error(typeof json.detail === 'string' ? json.detail : 'Check your form entries.')
+  if (!res.ok) throw Object.assign(Error(typeof json.detail === 'string' ? json.detail : 'Check your form entries.'), {status: res.status})
   return json
 }
 
@@ -67,10 +67,13 @@ async function refresh(background = false) {
   try {
     const nextData = await api('market', undefined, 'GET', refreshController.signal)
     if (seq !== refreshSeq || epoch !== authEpoch || (background && (modal.open || pending))) return
+    checkedAt = Date.now()
     reconnect.hidden = true
+    updateFreshness()
     syncWriteControls()
     clockOffset = Date.parse(nextData.now) - Date.now()
     if (data?.user !== nextData.user) {
+      if (data?.user) clearNearby()
       if (modal.open) closeModal()
       hostTab = 'Overview'
       bookingTab = 'All'
@@ -78,13 +81,14 @@ async function refresh(background = false) {
     // A clock tick alone should not replace the focused control or reset scroll.
     if (background && data && JSON.stringify({ ...data, now: nextData.now }) === JSON.stringify(nextData)) {
       data.now = nextData.now
+      if (page === 'explore' && remoteSearch()) results()
       return
     }
     data = nextData
     $('#account').disabled = false
     renderKeepingFocus()
   } catch (e) {
-    if (e.name === 'AbortError') return
+    if (e.name === 'AbortError' || seq !== refreshSeq || epoch !== authEpoch) return
     if (data) {
       markStale()
       notify('Refresh failed. Availability may be out of date.')
@@ -137,6 +141,10 @@ function render() {
   updateNavBadge()
   main.dataset.page = page
   if (page !== 'explore') {
+    searchRequest?.abort()
+    searchRequest = null
+    clearNearby()
+    disposeMap()
     dashboard()
     syncWriteControls()
     return
@@ -144,6 +152,8 @@ function render() {
 
   const today = data.now.slice(0, 10)
   const maxDay = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10)
+  // Keep the map, its WebGL context and the user's viewport across refreshes.
+  const previousMap = $('#map')
   main.innerHTML = `<div class="top">
   <div class="search-row">
   <label class="search">${icon('search')}<input type="search" placeholder="Search area or station" aria-label="Search area or station" value="${esc(query)}"></label>
@@ -153,14 +163,44 @@ function render() {
   <button id="search" class="primary">${icon('search')} Search</button></div>
   <div class="filters" role="group" aria-label="Filter chargers">${['All', 'Home', 'Public'].map(s => `<button type="button" data-kind="${s}" aria-pressed="${s === kind}" class="${s === kind ? 'selected' : ''}">${s === 'All' ? 'All' : icon(s.toLowerCase()) + s}</button>`).join('')}
   <select id="plug" aria-label="Connector">${options([['', 'All plugs'], ['Type 2', 'Type 2'], ['CCS2', 'CCS2']], plug)}</select>
-  <button id="advanced">More filters${Object.values(filters).some(Boolean) ? ' •' : ''}</button>
-  <button id="reset">Reset</button></div></div>
+  <button id="locate" type="button" aria-describedby="location-state">${icon('pin')}<span>Use my location</span></button>
+  <select id="near-radius" aria-label="Radius around me" hidden>${options(searchRadii, nearby?.radius)}</select>
+  <button id="advanced">More filters</button>
+  <button id="reset">Reset</button></div>
+  <div id="location-state" role="status"></div></div>
   <section class="panel" aria-label="Charger directory">
   <div class="result-head"><div><h1>Chargers in Pune</h1><div class="count" aria-live="polite"></div></div>
-  <select id="sort" aria-label="Sort results">${options([['','Recommended'],['price','Lowest price'],['kw','Highest power']],sort)}</select></div><div id="list" role="region" aria-label="Matching chargers"></div></section>
-  <section id="map" aria-label="Illustrative map of Pune"><div id="canvas"><div id="pins"></div></div>
-  <span class="demo">Pune demo · Illustrative map</span><div class="zoom"><button type="button" aria-label="Zoom in" data-zoom="1">+</button><button type="button" aria-label="Zoom out" data-zoom="-1">−</button></div>
-  <div id="preview"></div><div class="legend" aria-hidden="true"><i></i> Home <i></i> Public</div></section>`
+  <select id="sort" aria-label="Sort results">${options([['','Recommended'],['price','Lowest price'],['kw','Highest power']],sort)}</select></div><div class="fresh-row"><span id="freshness"></span><button id="refresh-availability">Refresh availability</button></div><div id="search-state" role="status"></div><div id="list" role="region" aria-label="Matching chargers"></div></section>
+  <section id="map" aria-label="Pune map with fictional charger locations">
+    <div id="geography"></div>
+    <div id="canvas" tabindex="0" role="group" aria-label="Pune neighbourhoods. Zoom in, then drag or use arrow keys to pan.">
+      <img id="base-map" alt="" draggable="false"><div id="pins"></div>
+    </div>
+    <div class="demo"><span id="map-label" role="status">Pune · Demo locations</span>
+      <button id="retry-tiles" hidden>Retry street map</button>
+    </div>
+    <div class="map-credit">
+      <a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> ·
+      <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener noreferrer">© OpenMapTiles</a> ·
+      <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">© OpenStreetMap</a>
+    </div>
+    <div class="zoom">
+      <button type="button" aria-label="Zoom in" data-zoom="1">+</button>
+      <button type="button" aria-label="Zoom out" data-zoom="-1">−</button>
+      <button type="button" aria-label="Reset map" id="fit-map">⤢</button>
+    </div>
+    <div id="preview"></div>
+    <div id="map-fallback"><h2>Map unavailable</h2><p role="status">Use the charger list to check details and book.</p><button id="retry-map">Retry map</button></div>
+  </section>`
+  if (previousMap) $('#map').replaceWith(previousMap)
+  else mapControls()
+  syncNearbyControls()
+  $('#locate').onclick = toggleNearby
+  $('#near-radius').onchange = e => {
+    nearby.radius = Number(e.target.value)
+    changeNearby()
+  }
+  $('#refresh-availability').onclick = () => refresh()
   $('input[type=search]').oninput = e => { query = e.target.value; results() }
   $('#sort').onchange = e => { sort = e.target.value; results() }
   $('#search').onclick = () => {
@@ -171,49 +211,57 @@ function render() {
     results()
   }
   $('#reset').onclick = () => {
+    clearNearby()
     slot = {}; filters = {}; kind = 'All'; query = plug = sort = ''
     renderKeepingFocus()
   }
   $('#advanced').onclick = e => {
+    if (locating) {
+      clearNearby()
+      syncNearbyControls()
+    }
+    const centres = [['','All areas'], ...data.areas.map((a,i)=>[i,a])]
+    if (nearby) centres.unshift(['nearby','My location'])
     popup('Advanced search & filters', `<p>Refine charging locations in Pune.</p><form>
-      <label>Minimum power (kW)<input type="number" min="0" step="0.1" name="power" value="${filters.power || ''}"></label>
-      <label>Maximum estimated price (₹/hr)<input type="number" min="0" name="price" value="${filters.price || ''}"></label>
+      ${data.discovery ? `<div class="pair"><label>Neighbourhood<select name="area">${options(centres, nearby ? 'nearby' : filters.area)}</select></label>
+      <label>Radius<select name="radius">${options([['','Selected area'], ...searchRadii], nearby?.radius ?? filters.radius)}</select></label></div>
+      <small>Distance uses fictional neighbourhood centres.</small>` : ''}
+      <label>Minimum power (kW)<input type="number" min="0" max="350" step="0.1" name="power" value="${filters.power || ''}"></label>
+      <label>Maximum estimated price (₹/hr)<input type="number" min="0" max="5000" name="price" value="${filters.price || ''}"></label>
       <label>Booking type<select name="mode">${options([['','All chargers'],['instant','Instant booking'],['approval','Host approval']],filters.mode)}</select></label>
       <button class="primary">Apply filters</button></form>`, e.currentTarget)
-    submit(values => { filters = values; closeModal(); renderKeepingFocus() })
+    submit(values => {
+      if (values.radius && !values.area) throw Error('Select a neighbourhood for this radius.')
+      if (values.area === 'nearby' && nearby) {
+        if (!values.radius) throw Error('Choose a radius around your location.')
+        nearby.radius = Number(values.radius)
+        delete values.area
+        delete values.radius
+      } else clearNearby()
+      filters = values; closeModal(); renderKeepingFocus() })
   }
   $('#plug').onchange = e => { plug = e.target.value; results() }
   results()
 }
 
-function results() {
-  const items = data.stations.filter(s => s.enabled &&
-    (!filters.power || s.kw >= +filters.power) && (!filters.price || s.price <= +filters.price) &&
-    (!filters.mode || (s.kind === 'Home' && !!s.instant === (filters.mode === 'instant'))) &&
-    (!slot.day || availableHours(s, slot.day, slot.hours).some(([h]) => slot.time === '' || h === +slot.time)) &&
-    (kind === 'All' || s.kind === kind) && (!plug || s.plug === plug) && (s.title + ' ' + data.areas[s.area]).toLowerCase().includes(query.trim().toLowerCase()))
+function drawResults(found) {
+  updateFreshness()
+  matches = nearbyResults(found)
+  const items = matches
   if (sort) items.sort((a,b) => sort === 'kw' ? b.kw - a.kw : a.price - b.price)
-  if (!items.some(s => s.id === selected)) selected = items[0]?.id
+  if (!items.some(s => s.key === selected)) {
+    selected = items[0]?.key
+    if (!streetMap && view.zoom > 1) centerMap(items[0]?.area)
+  }
   $('.count').textContent = items.length + ' charging spot' + (items.length === 1 ? '' : 's') + ' · Demo listings'
-  $('#list').innerHTML = items.map(s => `<button type="button" class="spot ${s.id === selected ? 'chosen' : ''}" data-spot="${s.id}">
+  $('#list').innerHTML = items.map(s => `<button type="button" class="spot" data-spot="${esc(s.key)}">
   <img class="thumb" src="${photo(s)}" alt="">
-  <span class="detail"><strong>${esc(s.title)}</strong><small>${data.areas[s.area]} · ${s.kind}</small><span class="tag">${s.unavailable ? 'Occupied' : s.kind === 'Public' ? 'View only' : s.instant ? 'Instant booking' : 'Host approval'}</span>
+  <span class="detail"><strong>${esc(s.title + s.unitLabel)}</strong><small>${data.areas[s.area]} · ${s.kind}${s.distance != null ? ' · ~' + (nearby ? s.distance.toFixed(1) : s.distance) + ' km' : ''}</small><span class="tag">${s.unavailable ? 'Occupied' : s.kind === 'Public' ? 'View only' : s.instant ? 'Instant booking' : 'Host approval'}</span>
   <span class="spec">${icon('plug')}${s.plug} <b>·</b> ${icon('bolt')}${s.kw} kW${s.buffer_minutes ? ` <b>·</b> ${s.buffer_minutes}m buffer` : ''}</span></span>
-  <span class="price">₹${s.price}<small>/hr est.</small><span>${icon('arrow')}</span></span></button>`).join('') || '<p class="empty">No matching chargers. Try a different area or plug.</p>'
-  const current = station(selected)
-  $('#preview').innerHTML = current ? `<button class="preview" data-spot="${current.id}"><img class="thumb" src="${photo(current)}" alt=""><span><strong>${esc(current.title)}</strong><small>${data.areas[current.area]} · ${current.kw} kW</small>View details →</span></button>` : ''
-  const used = {}
-  $('#pins').innerHTML = items.map(s => {
-    const [x, y] = coords[s.area], n = used[s.area] || 0; used[s.area] = n + 1
-    return `<button type="button" data-spot="${s.id}" aria-label="${esc(s.title)}, ₹${s.price} per hour estimated" class="pin ${s.kind} ${s.id === selected ? 'chosen' : ''}" style="left:${x + (n % 3) * 5}%;top:${y + (s.area > 4 ? -1 : 1) * n * 7}%">${icon('bolt')}₹${s.price}</button>`
-  }).join('')
-  scale()
-}
-
-function scale() {
-  const s = station(selected), [x, y] = s ? coords[s.area] : [50, 50]
-  $('#canvas').style.transformOrigin = x + '% ' + y + '%'
-  $('#canvas').style.transform = 'scale(' + zoom + ')'
+  <span class="price">₹${s.price}<small>/hr est.</small><span>${icon('arrow')}</span></span></button>`).join('') || (nearby
+    ? `<p class="empty">No matching Pune demo chargers within ${nearby.radius} km. Increase the radius, change filters or clear location.</p>`
+    : '<p class="empty">No matching chargers. Try a different area or plug.</p>')
+  drawPins()
 }
 
 function popup(title, html, trigger = null) {
@@ -261,7 +309,7 @@ function submit(fn) {
       $('.error').textContent = error.message
     } finally {
       pending = false
-      if (btn && document.contains(btn)) btn.disabled = false
+      if (btn && document.contains(btn)) btn.disabled = !!$('#quote-copy') && availabilityStale()
     }
   }
 }
@@ -286,7 +334,7 @@ function availableHours(s, day, duration) {
       if (day === today && t <= +data.now.slice(11, 13)) continue
       const nStart = instantMs(day, t), nEnd = instantMs(day, t + duration) + bufMs
       const conflict = data.busy.some(b => {
-        if (b.station !== s.id) return false
+        if (b.station !== s.id || (s.unit_id && b.unit_id !== s.unit_id)) return false
         const bStart = instantMs(b.day, b.start), bEnd = instantMs(b.day, b.end) + (b.buffer_minutes ?? (s.buffer_minutes || 0)) * 60000
         return bStart < nEnd && bEnd > nStart
       })
@@ -297,14 +345,19 @@ function availableHours(s, day, duration) {
 }
 
 function booking(s) {
-  const details = `<img class="hero" src="${photo(s)}" alt=""><p>${data.areas[s.area]} · ${s.kind} charger · Demo listing</p><div class="summary">${s.plug} · ${s.kw} kW · ₹${s.price}/hr estimated<br>Default hours ${hour(s.opens)} – ${hour(s.closes)} IST${s.buffer_minutes ? ` · ${s.buffer_minutes} min turnaround buffer` : ''}</div>`
-  const title = esc(s.title)
+  const specs = s.connectors.map(c => esc(c.plug) + ' · ' + c.kw + ' kW').join('<br>')
+  const details = `<img class="hero" src="${photo(s)}" alt=""><p>${data.areas[s.area]} · ${s.kind} charger · Demo listing</p><div class="summary">${specs}<br>₹${s.price}/hr estimated<br>Default hours ${hour(s.opens)} – ${hour(s.closes)} IST${s.buffer_minutes ? ` · ${s.buffer_minutes} min turnaround buffer` : ''}</div>`
+  const title = esc(s.title + s.unitLabel)
   if (s.kind === 'Public' || s.mine) {
     return popup(title, details + (s.mine ? '<p>You manage this listing in Host space.</p>' : '<p>Public demo station. Reservations are available only for home chargers.</p>'))
   }
   if (!data.user) {
     popup(title, details + '<button type="button" class="primary" id="login">Sign in to reserve</button>')
-    $('#login').onclick = () => auth(false, () => booking(station(s.id) || s))
+    $('#login').onclick = () => auth(false, () => {
+      const same = matches.find(item => item.key === s.key)
+      if (same && same.connectors.some(c => c.connector_id === s.connectors[0].connector_id)) booking(same)
+      else notify('This charger is no longer available.')
+    })
     return
   }
   const today = data.now.slice(0, 10)
@@ -313,7 +366,8 @@ function booking(s) {
     return [day.toISOString().slice(0, 10), day.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })]
   })
   const notice = s.instant ? '<p class="quote-note">Unattended example. You can reserve this charger, but simulated check-in is unavailable.</p>' : ''
-  popup(title, details + notice + `<form><label>Day<select name="day">${options(dates, slot.day || dates[1][0])}</select></label>
+  const connectorField = s.unit_id ? `<label>Connector<select name="connector">${options(s.connectors.map(c => [c.connector_id, c.plug + ' · ' + c.kw + ' kW']))}</select></label>` : ''
+  popup(title, details + notice + `<form>${connectorField}<label>Day<select name="day">${options(dates, slot.day || dates[1][0])}</select></label>
   <div class="pair"><label>Duration<select name="hours">${options([1, 2, 3, 4].map(i => [i, i + ' hr']), slot.hours || 1)}</select></label>
   <label>Start (IST)<select required name="start"></select></label></div>
   <p class="quote-note" id="quote-copy"></p>
@@ -322,18 +376,31 @@ function booking(s) {
   function slots() {
     const day = fields.day.value, duration = +fields.hours.value
     const win = dayWindow(s, day)
-    const available = availableHours(s, day, duration)
+    const available = availableHours(s, day, duration).filter(([hour]) =>
+      !s.starts || day !== slot.day || duration !== slot.hours || slot.time !== '' || s.starts.includes(hour))
     fields.start.innerHTML = options(available, fields.start.value) || `<option value="">${win.closed ? win.reason : 'No slots'}</option>`
     const total = duration * s.price
     $('#quote-copy').textContent = `Estimated cost ₹${total}. Arrange payment directly with the host outside YAANIQ.`
-    $('dialog .primary').disabled = !available.length
+    $('dialog .primary').disabled = !available.length || availabilityStale()
+    updateFreshness()
     $('dialog .primary').textContent = (s.instant ? 'Confirm booking' : 'Request host approval') + ' · Est. ₹' + total
   }
   fields.hours.onchange = fields.day.onchange = slots
   slots()
   if (slot.time && [...fields.start.options].some(o => o.value === slot.time)) fields.start.value = slot.time
   submit(async b => {
-    const result = await api('bookings', { station: s.id, day: b.day, start: +b.start, hours: +b.hours })
+    if (availabilityStale()) throw Error('Close and refresh availability before booking.')
+    const ids = s.unit_id ? {unit_id: s.unit_id, connector_id: b.connector} : {}
+    let result
+    try {
+      result = await api('bookings', { ...ids, station: s.id, day: b.day, start: +b.start, hours: +b.hours })
+    } catch (error) {
+      if (error.status !== 409) throw error
+      closeModal()
+      await refresh()
+      notify('Availability changed. Choose a new slot.')
+      return
+    }
     closeModal()
     bookingTab = 'All'
     location.hash = 'bookings'
@@ -370,6 +437,9 @@ function editListing(s, trigger) {
   popup(`Edit ${esc(s.title)}`, `<p>Price changes apply only to future quotes. Custom weekday overrides stay intact unless reset.</p><form>${stationFormFields(s)}
   <label class="sched-closed reset-check"><input type="checkbox" name="reset_schedule"> Reset custom weekday hours to these defaults</label>
   <button class="primary">Save changes</button></form>`, trigger)
+  if (s.units && (s.units.length !== 1 || s.units[0].connectors.length !== 1)) {
+    for (const name of ['plug','kw','buffer_minutes']) $('dialog form').elements[name].closest('label').hidden = true
+  }
   submit(async b => {
     const patch = {}
     if (b.title !== s.title) patch.title = b.title
@@ -452,7 +522,7 @@ function dashboard() {
   ${!data.user ? '<p>Sign in to view your ' + (host ? 'listings and requests' : 'reservations') + '.</p><button type="button" class="primary" id="enter">Sign in</button>' :
     (tab === 'Overview' ? `<div class="metrics">${[['Listed chargers',listings.filter(s=>s.enabled).length],['Pending requests',bookings.filter(b=>b.status === 'Requested').length],['Active sessions',bookings.filter(b=>b.status === 'Active').length]].map(([label,n]) => `<div>${label}<b>${n}</b></div>`).join('')}</div>` : '') +
     (showStations ? `<h2>Charging stations</h2>` + (listings.map(s => `<article><img class="thumb" alt="" src="${photo(s)}"><div><strong>${esc(s.title)}</strong><p>${data.areas[s.area]} · ₹${s.price}/hr est. · ${s.enabled ? 'Listed' : 'Paused'} · ${hour(s.opens)}–${hour(s.closes)} IST</p></div>
-    <div class="actions"><button data-edit="${s.id}">Edit</button><button data-schedule="${s.id}">Schedule</button>${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button data-archive="${s.id}">Archive</button></div></article>`).join('') || '<p>No stations yet.</p>') : '') +
+    <div class="actions"><button data-edit="${s.id}">Edit</button><button data-schedule="${s.id}">Schedule</button>${data.unit_editor ? `<button data-units="${s.id}">Units (${s.units.length})</button>` : ''}${data.demo_arrivals ? `<button data-entrance="${s.id}">Demo entrance</button>` : ''}${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button data-archive="${s.id}">Archive</button></div></article>`).join('') || '<p>No stations yet.</p>') : '') +
     (showBookings ? `<h2>Reservations</h2><p class="quote-note">Estimated costs only. Arrange payment directly with the host outside YAANIQ.</p>` +
     (shown.map(visitCard).join('') || '<p>No reservations here yet.</p>') : '')}
   </div></section>`
@@ -489,14 +559,19 @@ document.onclick = async e => {
       renderKeepingFocus()
     }
     if (d.kind) { kind = d.kind; renderKeepingFocus() }
-    if (d.zoom) { zoom = Math.min(1.9, Math.max(1, zoom + Number(d.zoom) * .3)); scale() }
     if (d.spot) {
-      selected = +d.spot
-      document.querySelectorAll('[data-spot]').forEach(el => el.classList.toggle('chosen', +el.dataset.spot === selected))
-      scale()
+      const item = matches.find(s => s.key === d.spot)
+      if (!item || searchRequest) return
+      if (!b.classList.contains('preview')) highlightUnit(item.key)
+      centerMap(item.area)
+      if (b.classList.contains('pin') && matchMedia('(min-width:721px)').matches) {
+        $('.spot.chosen')?.scrollIntoView({block:'nearest'})
+      }
       lastTrigger = b
-      booking(station(selected))
+      booking(item)
     }
+    if (d.units) editUnits(station(+d.units), b)
+    if (d.entrance) editEntrance(station(+d.entrance), b)
     if (d.edit) { const s = station(+d.edit); if (s) editListing(s, b) }
     if (d.schedule) { const s = station(+d.schedule); if (s) editSchedule(s, b) }
     if (d.archive) {
@@ -510,6 +585,8 @@ document.onclick = async e => {
       closeModal()
       if (d.action === 'logout') {
         authEpoch++
+        clearNearby()
+        disposeMap()
         data = null
         main.replaceChildren()
         modal.replaceChildren()

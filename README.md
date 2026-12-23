@@ -1,6 +1,6 @@
 # YAANIQ | EV charging marketplace
 
-YAANIQ helps drivers find a charger and reserve time with a host. The local demo uses eight fictional Pune listings. The map is illustrative and cannot provide directions.
+YAANIQ helps drivers find a charger and reserve time with a host. The local demo uses eight fictional Pune listings. Explore shows real Pune streets with fictional neighbourhood pins. These pins are unsuitable for directions.
 
 **Payment stays between driver and host.** They arrange it independently, for example through their own UPI apps. YAANIQ displays an estimated price and manages the reservation. It does not initiate, collect, verify or refund money. No money changes hands in the demo.
 
@@ -32,6 +32,10 @@ Use Python 3.13 and PowerShell from the repository root. Skip the first two comm
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r backend/market-requirements.txt
 node --check web/market.js
+node --check web/map.js
+node --check web/nearby.js
+node --check web/discovery.js
+node --check web/inventory.js
 node --check web/visits.js
 .\.venv\Scripts\python.exe -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider
 .\.venv\Scripts\python.exe -m uvicorn backend.market:app --host 127.0.0.1 --port 8010
@@ -43,6 +47,10 @@ On macOS or Linux, create the environment with `python3.13 -m venv .venv`, insta
 python3.13 -m venv .venv
 .venv/bin/python -m pip install -r backend/market-requirements.txt
 node --check web/market.js
+node --check web/map.js
+node --check web/nearby.js
+node --check web/discovery.js
+node --check web/inventory.js
 node --check web/visits.js
 .venv/bin/python -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider
 .venv/bin/python -m uvicorn backend.market:app --host 127.0.0.1 --port 8010
@@ -60,6 +68,10 @@ python -m playwright install --only-shell chromium
 ruff check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
 ruff format --check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
 node --check web/market.js
+node --check web/map.js
+node --check web/nearby.js
+node --check web/discovery.js
+node --check web/inventory.js
 node --check web/visits.js
 python -B -m pytest tests/unit tests/integration tests/test_market.py tests/browser -q -p no:cacheprovider
 ```
@@ -71,6 +83,35 @@ See the [Phase 1 verification report](docs/PHASE_1_COMPLETION_REPORT.md) for loc
 ### Optional Phase 3 database assessment
 
 The default server uses SQLite. The [Phase 3 HTTP and browser checks](docs/TESTING_STRATEGY.md#phase-3-http-and-browser-regression) run FastAPI against a disposable PostgreSQL/PostGIS service with generated accounts and listings. They leave the local demo database untouched.
+
+To try the host editor locally, install the marketplace dependencies and run the following from the project root with Docker running. Use a fresh disposable service. Each launch generates eight fictional stations in a separate schema. Stopping the service removes all trial data.
+
+```sh
+python3 -m pip install -r backend/postgres-requirements.txt
+(
+  set -e
+  compose_trial() { docker compose -f tests/postgis/compose.yaml -f tests/postgis/http.yaml "$@"; }
+  compose_trial up -d --wait
+  trap 'compose_trial down' EXIT
+  endpoint=$(compose_trial port db 5432)
+  export YAANIQ_TEST_PORT="${endpoint##*:}"
+  python3 -m uvicorn backend.app.repo.postgres.demo:create_demo --factory --host 127.0.0.1 --port 8011
+)
+```
+
+Open [the trial](http://127.0.0.1:8011), register a fictional account, publish a station in **Host space** and select **Units**. Add connectors to share a calendar or add a unit for independent bookings. To test fictional entrances, set `YAANIQ_DEMO_GATES=1` before starting the trial. See the [local verification report](docs/PHASE_3_COMPLETION_REPORT.md) for release limits.
+
+## Explore Pune demo chargers
+
+Choose **Use my location** for a one-time nearby search on localhost or HTTPS. Allow location access when prompted. YAANIQ shows the nearest matches first within 5 km, or reuses a radius you already selected. Change the radius to 1, 2, 5, 10 or 25 km. A blue dot on the street map shows your approximate position when there are results. If you're outside the demo area or prefer manual search, choose a Pune neighbourhood in **More filters**.
+
+YAANIQ rounds your coordinates to three decimal places and calculates straight-line distances in the browser. The app keeps the reading in memory while you explore. **Clear location**, **Reset**, switching to a manual centre, leaving Explore or signing out discards it. To get a fresh reading, clear the previous one and select **Use my location** again. The browser controls its own location permission. See [browser geolocation requirements](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation/getCurrentPosition).
+
+Select **More filters** to search within a radius of a fictional neighbourhood centre. Distances are approximate. Filter by connector and choose a date, time and duration, then select **Search**. The list and map share the same results. Zoom in and drag the map, or focus it and use the arrow keys. Select a pin to review the matching unit. Select a grouped marker to zoom in, then choose a price to open the same details as the directory card.
+
+The browser loads [MapLibre GL JS](web/vendor/maplibre-gl/LICENSE.txt) locally. [OpenFreeMap](https://openfreemap.org/) supplies the free Positron street map. No account, billing setup, API key or paid fallback is used. A network connection and WebGL are needed for street detail. The provider receives normal browser requests for the viewed area, including the IP address. YAANIQ renders prices and booking information locally.
+
+If the provider fails, Explore switches to a labelled Pune illustration. Select **Retry street map** when service returns. If the illustration also fails, continue from the list or select **Retry map**. If availability is more than a minute old or a refresh fails, close the booking dialog and select **Refresh availability** before booking.
 
 ## Try both sides of a booking
 
@@ -99,7 +140,7 @@ Keep the same key across restarts when reusing a database. Use two signed-in bro
 
 | Path | Responsibility |
 | --- | --- |
-| [web/](web/) | Browser interface, filters, listing forms and illustrative map |
+| [web/](web/) | Browser interface, filters, listing forms and interactive Pune map |
 | [backend/market.py](backend/market.py) and [backend/app/](backend/app/) | Account, listing, schedule, notification, and booking routes, services, and SQLite repository |
 | [backend/market-requirements.txt](backend/market-requirements.txt) | Marketplace runtime dependencies without ML packages |
 | [backend/dev-requirements.txt](backend/dev-requirements.txt) | Pinned Ruff and Playwright dependencies |

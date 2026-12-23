@@ -55,11 +55,27 @@ python3 -m pip install -r backend/postgres-requirements.txt
   trap 'compose_trial down' EXIT
   endpoint=$(compose_trial port db 5432)
   export YAANIQ_TEST_PORT="${endpoint##*:}"
-  python3 -B -m pytest tests/postgis/http_lifecycle.py tests/browser -q -p no:cacheprovider
+  python3 -B -m pytest tests/postgis/rehearse.py tests/postgis/http_lifecycle.py tests/browser -q -p no:cacheprovider
 )
 ```
 
-The [HTTP suite](../tests/postgis/http_lifecycle.py) seeds the second unit directly, then uses the application routes for requests, competing approvals, visit starts, retries, blocked cancellation and expiry. The browser suite exercises the single-connector interface against PostgreSQL. The default run without `YAANIQ_TEST_PORT` still uses SQLite.
+The [HTTP suite](../tests/postgis/http_lifecycle.py) seeds the second unit directly, then uses the application routes for requests, competing approvals, visit starts, retries, blocked cancellation and expiry. The browser suite also publishes a second unit through Host space, books CCS2, verifies independent Type 2 availability and cancels from a second tab while a fictional entrance is visible. The default run without `YAANIQ_TEST_PORT` still uses SQLite.
+
+### YAANIQ-304 · Offline discovery checks
+
+Run `python3 -B -m pytest tests/browser/test_discovery.py -q` with the same browser setup as the marketplace suite. The [discovery tests](../tests/browser/test_discovery.py) load the [two-unit fixture](phase3_examples.json) in the market response format. At 11:00 IST only unit B should match Type 2. CCS2 should return an empty list and no pins. The test checks identical IDs, focus recovery, keyboard zoom and pan controls, and layout widths from 360 to 1440 px.
+
+Additional cases cover blackout dates, paused inventory, buffers, overdue occupancy, a late response and a stale booking dialog. A blocked request for the bundled illustration exercises independent map recovery. One journey uses the real local booking API while the map is blocked. Street map tests use the vendored MapLibre renderer and intercept OpenFreeMap requests in Chrome. A small offline style exercises projection, clustering, selection and zoom. Separate checks fail the style and raster tiles, then verify the illustration fallback, retry or directory access.
+
+For a live smoke test, open Explore on a WebGL browser and inspect Network. Verify that map resources outside the app use only `tiles.openfreemap.org`, credits are visible, and prices remain selectable. Block that domain and reload, then unblock it and choose **Retry street map**. The account and booking endpoints must stay on the app origin.
+
+### Nearby search
+
+Run `python3 -B -m pytest tests/browser/test_discovery.py -k nearby -q` with the browser dependencies installed. Tests use simulated coordinates or error callbacks, with external map traffic blocked. They cover radius changes, nearest-first ordering, combined plug and time filters, map and list agreement, an out-of-area reading, manual fallback, reset and late permission responses. They check that the simulated coordinates stay out of request URLs, bodies and browser storage.
+
+### YAANIQ-305–309 · Live checks
+
+Run [SQLite API cases](../tests/integration/test_discovery_api.py) with the standard integration suite. Both browser configurations check a radius search, a failed request and recovery. The PostgreSQL command above also covers ownership, reservation conflicts, visibility boundaries, no-store headers and revocation. Add `-s` to see the spatial query plan type, timing and row count for the generated sample. See the [Phase 3 evidence and limits](PHASE_3_COMPLETION_REPORT.md).
 
 ## Phases 3–5 — Planned release checks
 
