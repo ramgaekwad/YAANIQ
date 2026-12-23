@@ -127,3 +127,20 @@ New errors use a string detail compatible with the current UI and a stable machi
 | 422 | invalid_request including malformed key or code format, or invalid_code for a failed verification. Never echo input. |
 | 429 | cooldown, code_locked or limit_reached. Include Retry-After in seconds for temporary limits. Show exhaustion when no retry remains. |
 | 503 / 500 | temporarily_unavailable for lock timeout or missing key, internal_error for unexpected failure. No database detail. Reconcile and retry with the same key. |
+
+## Phase 3 discovery contract — YAANIQ-301
+
+Proposed wire format for [R09 and R10](PHASE_3_IMPLEMENTATION_PLAN.md). These examples describe the next API revision. The running SQLite routes retain their current behaviour. Use [the fictional fixture](phase3_examples.json) for contract tests. Its public point represents a neighbourhood and must never be used for directions.
+
+- `GET /api/discovery?area=0&plug=Type%202&day=2026-12-24&start=11&hours=1` returns the fixture's `response` at the supplied test clock. Times are IST, the area is the existing zero-based index and amounts are whole INR. The initial slice covers neighbourhood and connector filtering for a scheduled slot. Radius, price and power filters follow in 305.
+- Return one item per available unit with only its matching connectors. A unit with two compatible plugs still gets one card. Use `unit_id` for selection and the same results for map and list. A valid empty search returns 200 with an empty array. A failed search must not be represented as zero results. Public fixtures remain view-only.
+- Treat results as stale at 60 seconds or on a failed refresh. Map failure alone leaves discovery usable. Public responses exclude private geography, booking IDs, occupancy details and driver identity. The disabled arrival-details feature stays closed pending disclosure review.
+- `POST /api/bookings` adds paired UUID fields `unit_id` and `connector_id` to the existing body. Omit both only for one unit with one connector. A partial or mismatched selection returns 422. A stale slot returns 409. Check ownership, current rate and availability again in the write transaction. Existing bookings and visit summaries keep their original amount.
+
+The fixture reserves A at ₹60/hour before changing the rate to ₹85. At 11:00, B costs ₹85 for one hour. Neither connector on A is available until 12:00. Both booking participants still see ₹120.
+
+### YAANIQ-303 · Implemented in the PostgreSQL assessment
+
+The optional repository supports the booking request above. On `GET /api/market`, stations include `units[]` with `unit_id`, `buffer_minutes`, `unavailable` and `connectors[]`. Each connector has `connector_id`, `plug` and `kw`. A unit's unavailable flag indicates an overdue visit. A station is unavailable for this reason only if all units are overdue. Check the selected interval separately. Busy rows and participant bookings include the unit and connector identifiers. Approval, cancellation, visit and summary routes retain their booking ID paths.
+
+SQLite keeps its existing implicit single unit and rejects explicit unit selections. The new discovery endpoint and browser unit picker are scheduled for later tickets.

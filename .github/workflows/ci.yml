@@ -26,7 +26,9 @@ jobs:
           ruff check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
           ruff format --check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
       - name: Check browser JS syntax
-        run: node --check web/market.js
+        run: |
+          node --check web/market.js
+          node --check web/visits.js
       - name: Run marketplace unit and integration tests
         run: python -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider
       - name: Install Playwright Chromium

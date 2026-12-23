@@ -1,12 +1,12 @@
 # YAANIQ — Product requirements and implementation
 
-**22 December 2026 · Local prototype · Reviewed against `8c75631`**
+**23 December 2026 · Local prototype · Phase 2**
 
 ## Product brief
 
 YAANIQ helps EV drivers find a compatible charger and reserve time with a nearby host. Hosts can publish spare charging hours, review requests and control access. The first product is a desktop-first browser marketplace. Roadside assistance is a future product direction.
 
-**Current milestone.** Drivers and hosts can reserve fictional Pune chargers in the browser. The backend supports simulated visits. The next release needs the driver and host screens and a two-browser walkthrough. No real charger is controlled.
+**Current milestone.** Drivers and hosts can reserve fictional Pune chargers, verify arrival and complete a simulated visit in separate browser profiles. The [Phase 2 report](PHASE_2_COMPLETION_REPORT.md) records local acceptance and remaining release checks. No real charger is controlled.
 
 [Requirements](#acceptance-criteria) · [Visit workflow](#6-phase-2-visit-implementation) · [Roadmap](#7-roadmap-and-release-acceptance) · [Verification](#8-verification-record)
 
@@ -43,7 +43,7 @@ Drivers need a compatible connector, a usable time window and a cost estimate be
 
 The current demo uses IST, whole-hour starts and one to four hours per booking. The allowed calendar runs from today through seven days ahead, inclusive. Today's start must be later than the current hour. A slot must fit within opening hours on one day. Intervals may touch after applying the 0, 15 or 30 minute turnaround buffer, including across midnight.
 
-R01–R05 cover the local marketplace. R06–R08 have backend coverage and still need the complete browser journey. R09–R12 are future requirements. The [test plan](TESTING_STRATEGY.md) uses these same IDs.
+R01–R05 cover the local marketplace. R06–R08 have API and browser coverage. R09–R12 are future requirements. The [test plan](TESTING_STRATEGY.md) uses these same IDs.
 
 ## 2. Desktop experience and pricing
 
@@ -56,9 +56,9 @@ R01–R05 cover the local marketplace. R06–R08 have backend coverage and still
 | My bookings | See the request, result and cancellation controls. | Show the booking status as text. Keep stale or conflicting state recoverable by refreshing availability. |
 | Host workspace | Publish or pause listings, set hours and handle requests. | Give the request queue and listing controls distinct sections. Keep controls focused on the selected listing. |
 | Landing and sign-in | Understand the product, explore or choose to host. | Use YAANIQ branding and a direct entry into Explore or Host. Public landing redesign is a design direction. |
-| Visit and history | Check in, see elapsed time and review the visit. | Future screens tied to server timestamps and booking state. |
+| Visit and history | Check in, see elapsed time and review the visit. | Visit cards and dialogs use server timestamps and allowed actions. |
 
-Google Stitch mockups are a proposed design reference. The current documented browser interface is HTML, CSS and JavaScript. Candidate redesign stack from Project Planning is React, TypeScript, Vite, Tailwind CSS and shadcn/ui. FastAPI remains the API layer. Confirm this stack before beginning a rewrite.
+The desktop interface adapts the YAANIQ Google Stitch designs. The current documented browser interface is HTML, CSS and JavaScript. Candidate redesign stack from Project Planning is React, TypeScript, Vite, Tailwind CSS and shadcn/ui. FastAPI remains the API layer. Confirm this stack before beginning a rewrite.
 
 ### Cost estimate and payment policy
 
@@ -93,7 +93,7 @@ Account sign-in is available. Document review and driver photo capture are propo
 
 ### Pilot outcome measures
 
-Measure request-to-confirmation rate, successful cross-account walkthroughs, rejected slot conflicts, confirmation-to-check-in rate once the browser supports visits, and reserved hours per active host. Record the denominator and time window for each metric. Set targets before a real pilot and report observed values from that pilot.
+Measure request-to-confirmation rate, successful cross-account walkthroughs, rejected slot conflicts, confirmation-to-check-in rate, and reserved hours per active host. Record the denominator and time window for each metric. Set targets before a real pilot and report observed values from that pilot.
 
 ## 4. Implementation status and architecture
 
@@ -126,9 +126,9 @@ The [booking lifecycle](API_CONTRACTS.md#booking-lifecycle) defines allowed tran
 | `GET /summary` | Both participants can read the same completed or interrupted visit with actual times, frozen quote and no measured energy. |
 | `GET /history` | Participants see ordered session events for this booking. |
 
-### Remaining browser work
+### Browser workflow
 
-Render controls from `visit.allowed_actions` on each private booking in `GET /api/market`. Keep codes out of logs and browser storage.
+[Visit cards and dialogs](../web/visits.js) render controls from `visit.allowed_actions` on each private booking in `GET /api/market`. Keep codes out of logs and browser storage.
 
 - **Explore and booking dialog** retain filters, pins, frozen estimate and direct-arrangement notice. Explain unattended examples before booking. Reflect occupancy and buffers. Keep server checks authoritative even when the tab is stale.
 - **My bookings** shows Requested with cancel, Confirmed with IST window and check-in availability, then a deliberate reveal dialog with version, six digits, expiry, remaining issues and replacement warning. Explain early expiry before issuance. Offer host-absent reporting or blocked cancellation when eligible. Show distinct decline, cancellation and neutral expiry explanations.
@@ -139,6 +139,8 @@ Render controls from `visit.allowed_actions` on each private booking in `GET /ap
 **Exit gate.** Demonstrate expiry, check-in, rejected invalid and reused codes, one active session, reload recovery and retry after a lost completion response. Compare both summaries and verify that a third account cannot read them.
 
 ## 7. Roadmap and release acceptance
+
+The [Phase 3 implementation plan](PHASE_3_IMPLEMENTATION_PLAN.md) breaks R09 and R10 into work items, decision points and release checks.
 
 | **Phase** | **Delivery focus** | **Exit gate** |
 | --- | --- | --- |
@@ -162,6 +164,4 @@ Pilot city and initial EV segment. Whether to adopt the proposed React stack. Wh
 
 ## 8. Verification record
 
-On 22 December 2026, 65 marketplace tests passed locally across `tests/unit`, `tests/integration` and `tests/test_market.py`. The [visit integration suite](../tests/integration/test_visits.py) covers the API. `node --check web/market.js` passed. Browser tests and hosted CI were not verified in this review.
-
-For the next release, record the revision, environment, commands, test counts, skipped checks and two-profile walkthrough. Link the [test evidence](TESTING_STRATEGY.md) and [pilot decision](RISK_REGISTER.md#pilot-decision). Only demonstrate capabilities verified on the revision being presented.
+See the [Phase 2 completion report](PHASE_2_COMPLETION_REPORT.md) for the tested baseline, local results, browser walkthrough and limitations. Follow the [testing strategy](TESTING_STRATEGY.md) for subsequent releases.

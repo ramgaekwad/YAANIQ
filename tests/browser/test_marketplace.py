@@ -78,6 +78,7 @@ class User:
         with self.page.expect_response("**/api/market") as response:
             self.activate(selector)
         assert response.value.ok
+        expect(self.page.locator("#main")).to_have_attribute("aria-busy", "false")
         expect(self.page.locator("dialog")).not_to_be_visible()
 
     def sign_in(self, register=False):
@@ -308,6 +309,10 @@ def test_desktop_visit(profile, market_clock, monkeypatch):
     driver.request()
     host.page.reload()
     host.save('[data-action="bookings/1/accept"]')
+    expect(host.page.locator("#booking-1")).to_contain_text("Confirmed")
+    host.activate("[data-edit]")
+    host.fill("price", "85")
+    host.save()
     market_clock[0] = market_clock[0].replace(day=18, hour=10)
     driver.page.reload()
     driver.activate('[data-visit="code"]')
@@ -318,9 +323,17 @@ def test_desktop_visit(profile, market_clock, monkeypatch):
     expect(driver.page.locator("#arrival")).to_have_count(0)
     host.page.reload()
     host.activate('[data-visit="start"]')
+    wrong = "000000" if digits != "000000" else "000001"
+    host.fill("code", wrong)
+    host.save()
+    expect(host.page.locator("#toast")).to_contain_text("Invalid code")
+    host.activate('[data-visit="start"]')
     host.fill("code", digits)
     host.save()
-    expect(host.page.locator("[data-elapsed]")).to_be_visible()
+    for user in (host, driver):
+        user.page.reload()
+        expect(user.page.locator("[data-elapsed]")).to_be_visible()
+        expect(user.page.locator('[data-visit="start"]')).to_have_count(0)
     market_clock[0] = market_clock[0].replace(hour=11)
 
     def drop_after_commit(route):
@@ -339,3 +352,33 @@ def test_desktop_visit(profile, market_clock, monkeypatch):
         expect(summary).to_contain_text("11:00 IST")
         fits(user.page)
     assert driver.page.locator("dialog").inner_text() == summary.inner_text()
+
+
+@pytest.mark.parametrize("approved", [False, True])
+def test_visit_expiry(profile, market_clock, approved):
+    market_clock[0] = market_clock[0].replace(hour=14)
+    host = User(profile(1440), 1440, "host")
+    driver = User(profile(1440), 1440, "driver")
+    host.visit("host")
+    host.activate("#publish")
+    host.fill("title", "Demo Court")
+    host.save()
+    driver.request()
+    host.visit("alerts")
+    host.activate('[data-booking="1"]')
+    expect(host.page.locator("#booking-1")).to_be_focused()
+    host.page.context.set_offline(True)
+    expect(host.page.locator("#reconnect")).to_be_visible()
+    approve = host.page.locator('[data-action="bookings/1/accept"]')
+    expect(approve).to_be_disabled()
+    host.page.context.set_offline(False)
+    expect(approve).to_be_enabled()
+    if approved:
+        host.save('[data-action="bookings/1/accept"]')
+    market_clock[0] = market_clock[0].replace(day=18, hour=12 if approved else 10)
+    for user in (driver, host):
+        user.page.reload()
+        card = user.page.locator("#booking-1")
+        expect(card).to_contain_text("Expired")
+        expect(card.locator("button")).to_have_count(1)
+        expect(card.locator("button")).to_have_text("Visit history")

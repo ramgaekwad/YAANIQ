@@ -109,3 +109,5 @@ article button:first-letter {text-transform:uppercase}
 @media(max-width:1149px),(max-height:799px) {
   .preview {display:none}
 }
+#reconnect {width:100%;border-radius:0;background:#fef3c7}
+article:focus {outline:3px solid var(--green);outline-offset:2px}

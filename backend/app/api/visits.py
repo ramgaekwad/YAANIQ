@@ -91,7 +91,7 @@ class Visit:
     def __init__(self, db, now, key, uid):
         self.db, self.now, self.key, self.uid = db, now, key, uid
         b = db.execute(
-            """SELECT b.*,s.owner,s.buffer_minutes,u.is_system FROM bookings b
+            f"""SELECT b.*,s.owner,u.is_system FROM {lifecycle.calendar(db)} b
             JOIN stations s ON s.id=b.station LEFT JOIN users u ON u.id=s.owner WHERE b.id=?""",
             (key,),
         ).fetchone()
@@ -107,7 +107,7 @@ class Visit:
         self.blocked = (
             self.status == "Confirmed"
             and self.start <= now < self.end
-            and lifecycle.blocked(db, b["station"], b["buffer_minutes"], now, key)
+            and lifecycle.blocked(db, b["unit_id"], b["buffer_minutes"], now, key)
         )
         self.codes = Arrivals(db, key, now, self.end, b["driver"])
 
@@ -145,7 +145,7 @@ class Visit:
         if self.status == "Requested" and not self.driver:
             if not lifecycle.conflict(
                 self.db,
-                self.b["station"],
+                self.b["unit_id"],
                 self.b["buffer_minutes"],
                 self.now,
                 self.b["day"],
@@ -265,7 +265,7 @@ class Visit:
     def event(self, kind, suffix):
         return self.db.execute(
             """INSERT INTO booking_events(booking_id,kind,actor_type,user_id,occurred_at,dedupe_key)
-            VALUES(?,?,?,?,?,?)""",
+            VALUES(?,?,?,?,?,?) RETURNING id""",
             (
                 self.key,
                 kind,
@@ -274,7 +274,7 @@ class Visit:
                 micros(self.now),
                 f"{self.key}:{suffix}",
             ),
-        ).lastrowid
+        ).fetchone()[0]
 
     def run(self, op, body, request_key):
         if (
@@ -365,7 +365,7 @@ def routes(repo, clock, authenticate):
     def handle(request, key, op, body=None):
         if not 0 < key < 2**63:
             raise HTTPException(422, "invalid_request")
-        with repo.connect_with_expiry(clock) as (db, now):
+        with repo.connect_with_expiry(clock, booking=key) as (db, now):
             visit = Visit(db, now, key, authenticate(repo, db, request, now))
             if body is None:
                 return visit.history() if op == "history" else visit.summary()

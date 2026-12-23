@@ -16,9 +16,11 @@ from .repo.market_repo import MarketRepo
 def create_market_app(
     db_path: Path | str = ROOT / "market.sqlite3",
     clock: Clock = system_clock,
+    *,
+    repo: MarketRepo | None = None,
 ) -> FastAPI:
     """Build a configured FastAPI marketplace application."""
-    repo = MarketRepo(db_path)
+    repo = repo or MarketRepo(db_path)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):

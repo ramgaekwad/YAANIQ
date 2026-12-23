@@ -11,7 +11,12 @@ function visitCard(b) {
     report: b.status === 'Active' ? 'Report interruption' : 'Report absent host',
     history: 'Visit history'
   }
-  let note = ''
+  let note = ({
+    Declined: 'This request was declined. You can choose another slot.',
+    Cancelled: 'This reservation was cancelled.',
+    Expired: 'The booking window closed without a visit.',
+    Interrupted: 'This visit ended early. See the session summary for details.'
+  })[b.status] || ''
   if (b.status === 'Confirmed') {
     if (!v.eligible) note = 'Unattended demo listing. Check-in is unavailable.'
     else if (v.blocked) note = 'A previous visit or turnaround is blocking this charger.'
@@ -32,7 +37,7 @@ function visitCard(b) {
     const attr = ['accept','decline','cancel'].includes(op) ? `data-action="bookings/${b.id}/${op}"` : `data-visit="${op}" data-id="${b.id}"`
     return `<button type="button" ${attr}>${labels[op] || esc(op)}</button>`
   }).join('')
-  return `<article id="booking-${b.id}"><div>
+  return `<article tabindex="-1" id="booking-${b.id}"><div>
     <span class="tag">${esc(b.status)}</span> <small>#${b.id} · ${esc(b.plug || '')} ${b.kw || ''} kW</small>
     <strong>${esc(b.title)}</strong>
     <p>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST · Estimated cost ₹${b.amount}</p>
@@ -103,6 +108,11 @@ async function visitAction(button) {
       }
     }
     if (op === 'code') {
+      if (document.hidden || !reconnect.hidden) {
+        closeModal()
+        await refresh()
+        return
+      }
       popup('Arrival verification', context + `<p>Show only to your assigned host. Version ${result.version}</p>
         <div id="arrival" data-until="${Date.parse(result.expires_at)}"><strong>${esc(result.code)}</strong><small id="seconds"></small></div>
         <p>${result.remaining_issues} issues left. Closing hides this code permanently.</p>`)

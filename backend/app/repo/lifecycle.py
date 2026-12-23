@@ -13,13 +13,30 @@ from ..services.booking_rules import (
 )
 
 
+def calendar(db):
+    """SQLite stations have one implicit unit. PostgreSQL projects IST slots per unit."""
+    return getattr(
+        db,
+        "calendar",
+        """(SELECT b.*, b.station AS unit_id, s.buffer_minutes
+        FROM bookings b JOIN stations s ON s.id=b.station)""",
+    )
+
+
+def scope_filter(db):
+    """Reconcile only units held by this transaction."""
+    if hasattr(db, "scope"):
+        return "AND b.unit_id=ANY(?::uuid[])", (db.scope,)
+    return "", ()
+
+
 def record(
     db, now, key, kind, old, new, actor, uid=None, operator=None, case=None, reason=None
 ):
     return db.execute(
         """INSERT INTO booking_events
     (booking_id,kind,from_status,to_status,actor_type,user_id,operator_ref,case_ref,reason,occurred_at,dedupe_key)
-    VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+    VALUES(?,?,?,?,?,?,?,?,?,?,?) RETURNING id""",
         (
             key,
             kind,
@@ -33,16 +50,16 @@ def record(
             micros(now),
             f"{key}:{kind}",
         ),
-    ).lastrowid
+    ).fetchone()[0]
 
 
-def occupancy(db, station, buffer, now, exclude=None):
+def occupancy(db, unit_id, buffer, now, exclude=None):
     """Yield reserved intervals, extending late closure through actual end."""
     for row in db.execute(
-        """SELECT b.id,b.day,b.start_hour,b.end_hour,b.status,c.ended_at
-    FROM bookings b LEFT JOIN charging_sessions c ON b.id=c.booking_id
-    WHERE b.station=? AND b.status IN ('Confirmed','Active','Completed','Interrupted')""",
-        (station,),
+        f"""SELECT b.id,b.day,b.start_hour,b.end_hour,b.status,c.ended_at
+    FROM {calendar(db)} b LEFT JOIN charging_sessions c ON b.id=c.booking_id
+    WHERE b.unit_id=? AND b.status IN ('Confirmed','Active','Completed','Interrupted')""",
+        (unit_id,),
     ):
         if row["id"] == exclude:
             continue
@@ -55,18 +72,18 @@ def occupancy(db, station, buffer, now, exclude=None):
             yield start, end
 
 
-def blocked(db, station, buffer, now, key):
+def blocked(db, unit_id, buffer, now, key):
     return any(
         start <= now and (end is None or now < end + timedelta(minutes=buffer))
-        for start, end in occupancy(db, station, buffer, now, key)
+        for start, end in occupancy(db, unit_id, buffer, now, key)
     )
 
 
-def conflict(db, station, buffer, now, day, start, end, exclude=None):
+def conflict(db, unit_id, buffer, now, day, start, end, exclude=None):
     a, b = slot_instants(day, start, end)
     return any(
         y is None or intervals_overlap(a, b, x, y, buffer)
-        for x, y in occupancy(db, station, buffer, now, exclude)
+        for x, y in occupancy(db, unit_id, buffer, now, exclude)
     )
 
 
@@ -89,14 +106,14 @@ def get_station_day_window(
     return opens, closes, closed_for_day, blackout is not None
 
 
-def displace(db, now, station, day, start, end, key):
-    for req in list_neighbor_requests(db, station["id"], day, key):
+def displace(db, now, unit_id, buffer, day, start, end, key):
+    for req in list_neighbor_requests(db, unit_id, day, key):
         if overlaps(
             req["start_hour"],
             req["end_hour"],
             start,
             end,
-            station["buffer_minutes"],
+            buffer,
             a_day=req["day"],
             b_day=day,
         ):
@@ -105,7 +122,7 @@ def displace(db, now, station, day, start, end, key):
 
 def list_neighbor_requests(
     db: sqlite3.Connection,
-    station_id: int,
+    unit_id,
     day: str,
     exclude_booking_id: int,
 ) -> list[sqlite3.Row]:
@@ -117,9 +134,9 @@ def list_neighbor_requests(
         (chosen + timedelta(days=1)).isoformat(),
     )
     return db.execute(
-        """SELECT id, driver, day, start_hour, end_hour FROM bookings
-           WHERE station=? AND day IN (?, ?, ?) AND status='Requested' AND id!=?""",
-        (station_id, *days, exclude_booking_id),
+        f"""SELECT id, driver, day, start_hour, end_hour FROM {calendar(db)} b
+           WHERE unit_id=? AND day IN (?, ?, ?) AND status='Requested' AND id!=?""",
+        (unit_id, *days, exclude_booking_id),
     ).fetchall()
 
 
@@ -138,7 +155,7 @@ def transition(
 ):
     """Apply a guarded transition inside the caller's locked transaction."""
     b = db.execute(
-        """SELECT b.*,s.owner,s.buffer_minutes,u.is_system FROM bookings b
+        f"""SELECT b.*,s.owner,u.is_system FROM {calendar(db)} b
     JOIN stations s ON s.id=b.station LEFT JOIN users u ON u.id=s.owner WHERE b.id=?""",
         (key,),
     ).fetchone()
@@ -156,7 +173,7 @@ def transition(
             (case,),
         ).fetchone()
         if prior:
-            if tuple(prior) == (key, operator, reason):
+            if tuple(prior[i] for i in range(3)) == (key, operator, reason):
                 return "Interrupted"
             raise HTTPException(409, "Case already used.")
     new = next_status(old, action)
@@ -182,7 +199,7 @@ def transition(
                 driver
                 and old == "Confirmed"
                 and now < end
-                and blocked(db, b["station"], b["buffer_minutes"], now, key)
+                and blocked(db, b["unit_id"], b["buffer_minutes"], now, key)
             ):
                 raise HTTPException(409, "Cancellation window closed.")
             kind = "blocked_cancelled"
@@ -212,7 +229,7 @@ def transition(
         )
     if action == "accept" and conflict(
         db,
-        b["station"],
+        b["unit_id"],
         b["buffer_minutes"],
         now,
         b["day"],
@@ -225,13 +242,19 @@ def transition(
         if not verified or b["is_system"]:
             raise HTTPException(403, "Verified arrival required.")
         if not start <= now < end or blocked(
-            db, b["station"], b["buffer_minutes"], now, key
+            db, b["unit_id"], b["buffer_minutes"], now, key
         ):
             raise HTTPException(409, "Visit unavailable.")
-        db.execute(
-            "INSERT INTO charging_sessions(booking_id,station_id,started_at) VALUES(?,?,?)",
-            (key, b["station"], micros(now)),
-        )
+        if hasattr(db, "calendar"):
+            db.execute(
+                "INSERT INTO charging_sessions(booking_id,station_id,unit_id,started_at) VALUES(?,?,?,?)",
+                (key, b["station"], b["unit_id"], micros(now)),
+            )
+        else:
+            db.execute(
+                "INSERT INTO charging_sessions(booking_id,station_id,started_at) VALUES(?,?,?)",
+                (key, b["station"], micros(now)),
+            )
     if old == "Active":
         if not db.execute(
             """UPDATE charging_sessions SET ended_at=?,outcome=?,reason=?
@@ -285,17 +308,27 @@ def transition(
             ),
         )
     if action == "accept":
-        displace(db, now, station, b["day"], b["start_hour"], b["end_hour"], key)
+        displace(
+            db,
+            now,
+            b["unit_id"],
+            b["buffer_minutes"],
+            b["day"],
+            b["start_hour"],
+            b["end_hour"],
+            key,
+        )
     return new
 
 
 def reconcile_occupancy(db, now):
     """Emit at most one overdue or blocked alert per affected booking."""
+    scope, args = scope_filter(db)
     rows = db.execute(
-        """SELECT b.*,s.owner,s.buffer_minutes FROM bookings b
+        f"""SELECT b.*,s.owner FROM {calendar(db)} b
         JOIN stations s ON s.id=b.station
-        WHERE b.status IN ('Active','Confirmed') AND b.day<=?""",
-        (now.date().isoformat(),),
+        WHERE b.status IN ('Active','Confirmed') AND b.day<=? {scope}""",
+        (now.date().isoformat(), *args),
     ).fetchall()
     for b in rows:
         start, end = slot_instants(b["day"], b["start_hour"], b["end_hour"])
@@ -307,7 +340,7 @@ def reconcile_occupancy(db, now):
         elif (
             b["status"] == "Confirmed"
             and start <= now < end
-            and blocked(db, b["station"], b["buffer_minutes"], now, key)
+            and blocked(db, b["unit_id"], b["buffer_minutes"], now, key)
         ):
             kind = "blocked"
             recipients = {b["driver"]}

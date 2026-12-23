@@ -31,7 +31,21 @@ function notify(text) {
   toastTimer = setTimeout(() => ($('#toast').textContent = ''), 3700)
 }
 
+const reconnect = $('#reconnect')
+function syncWriteControls() {
+  const selector = '[data-action]:not([data-action="logout"]), [data-archive], [data-visit]:not([data-visit="summary"]):not([data-visit="history"])'
+  main.querySelectorAll(selector).forEach(button => { button.disabled = !reconnect.hidden })
+}
+function markStale() {
+  reconnect.hidden = false
+  syncWriteControls()
+  if ($('#arrival')) closeModal()
+}
+reconnect.onclick = () => refresh()
+window.addEventListener('offline', markStale)
+
 async function api(path, body, method = 'POST', signal, key) {
+  if (!reconnect.hidden && method !== 'GET' && path !== 'logout') throw Error('Reconnect before making changes.')
   const opts = { method, signal }
   if (body !== undefined) {
     opts.headers = { 'Content-Type': 'application/json' }
@@ -47,11 +61,14 @@ async function api(path, body, method = 'POST', signal, key) {
 async function refresh(background = false) {
   if (background && (refreshController || modal.open || pending || document.hidden)) return
   if (refreshController) refreshController.abort()
+  if (!background) main.setAttribute('aria-busy', 'true')
   refreshController = new AbortController()
   const seq = ++refreshSeq, epoch = authEpoch
   try {
     const nextData = await api('market', undefined, 'GET', refreshController.signal)
     if (seq !== refreshSeq || epoch !== authEpoch || (background && (modal.open || pending))) return
+    reconnect.hidden = true
+    syncWriteControls()
     clockOffset = Date.parse(nextData.now) - Date.now()
     if (data?.user !== nextData.user) {
       if (modal.open) closeModal()
@@ -68,7 +85,10 @@ async function refresh(background = false) {
     renderKeepingFocus()
   } catch (e) {
     if (e.name === 'AbortError') return
-    if (data) notify('Refresh failed. Availability may be out of date.')
+    if (data) {
+      markStale()
+      notify('Refresh failed. Availability may be out of date.')
+    }
     else {
       main.innerHTML = '<section class="dash"><p role="alert">Could not load chargers.</p><button id="retry">Retry</button></section>'
       $('#retry').onclick = () => refresh()
@@ -116,7 +136,11 @@ function render() {
   $('#account').textContent = data.user || 'Sign in'
   updateNavBadge()
   main.dataset.page = page
-  if (page !== 'explore') return dashboard()
+  if (page !== 'explore') {
+    dashboard()
+    syncWriteControls()
+    return
+  }
 
   const today = data.now.slice(0, 10)
   const maxDay = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10)
@@ -288,7 +312,8 @@ function booking(s) {
     const day = new Date(Date.parse(today) + n * 86400000)
     return [day.toISOString().slice(0, 10), day.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })]
   })
-  popup(title, details + `<form><label>Day<select name="day">${options(dates, slot.day || dates[1][0])}</select></label>
+  const notice = s.instant ? '<p class="quote-note">Unattended example. You can reserve this charger, but simulated check-in is unavailable.</p>' : ''
+  popup(title, details + notice + `<form><label>Day<select name="day">${options(dates, slot.day || dates[1][0])}</select></label>
   <div class="pair"><label>Duration<select name="hours">${options([1, 2, 3, 4].map(i => [i, i + ' hr']), slot.hours || 1)}</select></label>
   <label>Start (IST)<select required name="start"></select></label></div>
   <p class="quote-note" id="quote-copy"></p>
@@ -397,7 +422,7 @@ function dashboard() {
     main.innerHTML = `<section class="dash" aria-label="In-app alerts"><div class="city">${icon('pin')} Pune demo</div><h1>Alerts</h1>
     ${!data.user ? '<p>Sign in to view your notifications.</p><button type="button" class="primary" id="enter">Sign in</button>' :
       `<div class="dash-bar"><p>Reservation updates appear here automatically.</p>${notes.some(n => !n.read_at) ? '<button type="button" data-action="notifications/read-all">Mark all read</button>' : ''}</div>` +
-      (notes.map(n => `<article class="${n.read_at ? 'read' : 'unread'}"><div><small>${esc(n.created_at.slice(0, 16).replace('T', ' '))} IST · ${n.read_at ? 'Read' : 'Unread'}</small><p>${esc(n.message)}</p></div>${n.read_at ? '' : `<button type="button" data-action="notifications/${n.id}/read">Mark read</button>`}</article>`).join('') || '<p>No notifications yet.</p>')}
+      (notes.map(n => `<article class="${n.read_at ? 'read' : 'unread'}"><div><small>${esc(n.created_at.slice(0, 16).replace('T', ' '))} IST · ${n.read_at ? 'Read' : 'Unread'}</small><p>${esc(n.message)}</p>${data.bookings.some(b => b.id === n.booking_id) ? `<button data-booking="${n.booking_id}">View booking</button>` : ''}</div>${n.read_at ? '' : `<button type="button" data-action="notifications/${n.id}/read">Mark read</button>`}</article>`).join('') || '<p>No notifications yet.</p>')}
     </section>`
     if ($('#enter')) $('#enter').onclick = () => auth()
     return
@@ -444,6 +469,18 @@ document.onclick = async e => {
     if (b.id === 'account') {
       if (!data?.user) return auth(false)
       popup(esc(data.user), '<button type="button" class="primary" data-action="logout">Sign out</button>', b)
+    }
+    if (d.booking) {
+      const booking = data.bookings.find(item => item.id === +d.booking)
+      if (!booking) return
+      hostTab = 'Overview'
+      bookingTab = 'All'
+      location.hash = booking.hosting ? 'host' : 'bookings'
+      window.addEventListener('hashchange', () => {
+        const card = $('#booking-' + booking.id)
+        card?.focus()
+        card?.scrollIntoView({block: 'center'})
+      }, {once: true})
     }
     if (d.visit) return await visitAction(b)
     if (d.tab) {

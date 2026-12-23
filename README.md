@@ -9,7 +9,7 @@ YAANIQ helps drivers find a charger and reserve time with a host. The local demo
 | Goal | Read first | Then use |
 | --- | --- | --- |
 | Understand the driver and host experience | [Product requirements](docs/PRD.md) | [Acceptance criteria](docs/PRD.md#acceptance-criteria) |
-| Decide what to build next | [Phase plan](docs/PRD.md#7-roadmap-and-release-acceptance) | [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
+| Decide what to build next | [Phase 3 implementation plan](docs/PHASE_3_IMPLEMENTATION_PLAN.md) | [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
 | Change the application | [Architecture](docs/SYSTEM_ARCHITECTURE.md) | [API contracts](docs/API_CONTRACTS.md) and [database design](docs/DATABASE_DESIGN.md) |
 | Verify a release | [Test plan](docs/TESTING_STRATEGY.md) | [Risk register](docs/RISK_REGISTER.md) |
 | Revisit the separate battery project | [ML audit and setup](ml_project/docs/ML_AUDIT.md) | [Battery API example](ml_project/docs/API_CONTRACTS.md) |
@@ -68,6 +68,10 @@ On a fresh Linux runner use `python -m playwright install --with-deps --only-she
 
 See the [Phase 1 verification report](docs/PHASE_1_COMPLETION_REPORT.md) for local results and the outstanding release decision. The marketplace test suite runs independently of the [paused ML project](ml_project/README.md).
 
+### Optional Phase 3 database assessment
+
+The default server uses SQLite. The [Phase 3 HTTP and browser checks](docs/TESTING_STRATEGY.md#phase-3-http-and-browser-regression) run FastAPI against a disposable PostgreSQL/PostGIS service with generated accounts and listings. They leave the local demo database untouched.
+
 ## Try both sides of a booking
 
 1. **Host** — Sign up, open Host space and publish a Type 2 home charger from 07:00 to 22:00 at ₹60/hour. Use a fictional name.
@@ -102,7 +106,7 @@ Keep the same key across restarts when reusing a database. Use two signed-in bro
 | [tests/](tests/) | Unit, integration, and baseline marketplace tests |
 | [docs/](docs/) | Delivery plan and technical references |
 
-Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. YAANIQ-201/202 add the internal lifecycle and [automatic SQLite upgrade](docs/DATABASE_DESIGN.md#upgrade-and-recovery). Stop old workers before startup. The [visit API](docs/API_CONTRACTS.md#local-visit-setup) is implemented. Check-in requires a configured key. The [browser journey](docs/PRD.md#remaining-browser-work) is pending. Battery research is paused and has no role in booking or pricing.
+Local data persists in the ignored file `market.sqlite3`. Keep the demo on loopback. YAANIQ-201/202 add the internal lifecycle and [automatic SQLite upgrade](docs/DATABASE_DESIGN.md#upgrade-and-recovery). Stop old workers before startup. The [visit API](docs/API_CONTRACTS.md#local-visit-setup) is implemented. Check-in requires a configured key. The [Phase 2 report](docs/PHASE_2_COMPLETION_REPORT.md) covers the browser journey and verification limits. Battery research is paused and has no role in booking or pricing.
 
 ## License
 

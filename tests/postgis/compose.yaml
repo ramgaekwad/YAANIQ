@@ -1,0 +1,16 @@
+name: yaaniq-phase3-test
+services:
+  db:
+    image: postgis/postgis:17-3.5
+    platform: linux/amd64
+    environment:
+      POSTGRES_DB: yaaniq_test
+      POSTGRES_PASSWORD: disposable-test-only
+    network_mode: none
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d yaaniq_test"]
+      interval: 2s
+      timeout: 5s
+      retries: 45

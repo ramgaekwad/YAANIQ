@@ -77,3 +77,20 @@ Lock the unit when confirming or starting. Check an earlier session has ended be
 ## Phases 4–5 — Governance
 
 Plan separate listing reviews, participant reports, notifications and audit records. Document retention, deletion, role access and backup handling before collecting personal information for a pilot.
+
+## Phase 3 assessment — YAANIQ-301 and 302
+
+The isolated target uses a station → unit → connector hierarchy. Keep integer station and booking IDs. Use stable UUIDs for units and connectors, with composite foreign keys enforcing that a selection belongs to its parent. Copy station schedules, rate and host membership at station scope. Move turnaround and mutual exclusion to the unit. Keep snapshots independent of subsequent rate edits.
+
+The first importer targets a disposable assessment database only. Mint deterministic UUIDs for the single legacy unit and connector on each SQLite v4 station. Retain the legacy status spelling during import and derive timezone-aware half-open intervals from IST day and hours. The earlier lowercase example requires an explicit mapping before use. No precise locations can be inferred from the SQLite area index. Keep public geography nullable until neighbourhood data has been reviewed.
+
+[Shared fixture](phase3_examples.json) station 301 has two independent units. T11 must reject a booking through a second connector on occupied A while allowing the same interval on B. T09 checks matching available unit IDs. T10 checks that only neighbourhood-level fields reach the public response. See the [implementation plan](PHASE_3_IMPLEMENTATION_PLAN.md) for the disclosure and cutover gates.
+
+### YAANIQ-303 · Optional PostgreSQL runtime
+
+[prepare_trial](../backend/app/repo/postgres/runtime.py) imports a read-only v4 snapshot into a new `trial_*` schema and applies [runtime migration 0002](../backend/app/repo/postgres/0002_runtime.sql) before committing. It returns a repository for `create_market_app(repo=repo)`. The default application still uses SQLite. The test setup uses a temporary database per Compose service and a separate schema per test.
+
+- PostgreSQL keeps canonical booking instants. The calendar view projects IST days and hours, including hour 24. Identity sequences start after imported IDs. The default form creates a unit and connector with the listing. The legacy form cannot modify connector specs on a multi-connector site.
+- Booking and visit commands lock the selected unit before sampling the server clock. Commands for an existing booking also serialize participant limits. Station edits lock the site's units in UUID order. Whole-market reconciliation still locks all units. Measure that cost before scaling inventory.
+- Reconcile expiry and overdue visits for the locked units, then run the command in a savepoint. Rejected HTTP commands preserve reconciliation. The exclusion constraint and unique open-session index provide a second check against conflicting writes.
+- Scope of this assessment is the application write path. Direct PostgreSQL writes do not yet have all the SQLite audit and immutability triggers. Do not use the assessment database as the authoritative store.

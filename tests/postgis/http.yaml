@@ -1,0 +1,6 @@
+# Only the opt-in HTTP integration suite needs a host connection.
+services:
+  db:
+    network_mode: bridge
+    ports:
+      - "127.0.0.1::5432"

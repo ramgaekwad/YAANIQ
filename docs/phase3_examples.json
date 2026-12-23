@@ -1,0 +1,54 @@
+{
+  "site": {
+    "station": 301,
+    "title": "Fictional Courtyard",
+    "area": 0,
+    "public_point": {"lat": 18.54, "lon": 73.89},
+    "opens": 7,
+    "closes": 22,
+    "price": 60,
+    "units": [
+      {
+        "unit_id": "00000000-0000-4000-8000-00000000000a",
+        "buffer_minutes": 0,
+        "connectors": [
+          {"connector_id": "00000000-0000-4000-8000-0000000000a1", "plug": "Type 2", "kw": 7.4},
+          {"connector_id": "00000000-0000-4000-8000-0000000000a2", "plug": "CCS2", "kw": 25}
+        ]
+      },
+      {
+        "unit_id": "00000000-0000-4000-8000-00000000000b",
+        "buffer_minutes": 0,
+        "connectors": [
+          {"connector_id": "00000000-0000-4000-8000-0000000000b1", "plug": "Type 2", "kw": 11}
+        ]
+      }
+    ]
+  },
+  "booking": {
+    "station": 301,
+    "unit_id": "00000000-0000-4000-8000-00000000000a",
+    "connector_id": "00000000-0000-4000-8000-0000000000a1",
+    "day": "2026-12-24", "start": 10, "hours": 2
+  },
+  "new_price": 85,
+  "query": {"area": 0, "plug": "Type 2", "day": "2026-12-24", "start": 11, "hours": 1},
+  "response": {
+    "checked_at": "2026-12-24T09:00:00+05:30",
+    "items": [
+      {
+        "station": 301,
+        "title": "Fictional Courtyard",
+        "area": 0,
+        "public_point": {"lat": 18.54, "lon": 73.89},
+        "precision": "neighbourhood",
+        "unit_id": "00000000-0000-4000-8000-00000000000b",
+        "connectors": [
+          {"connector_id": "00000000-0000-4000-8000-0000000000b1", "plug": "Type 2", "kw": 11}
+        ],
+        "estimated_inr": 85,
+        "available": true
+      }
+    ]
+  }
+}

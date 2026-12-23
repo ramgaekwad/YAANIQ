@@ -10,7 +10,8 @@ import pytest
 import uvicorn
 from playwright.sync_api import sync_playwright
 
-from backend.market import IST, create_market
+from backend.market import IST
+from backend.app.factory import create_market_app
 
 
 @pytest.fixture(scope="session")
@@ -29,9 +30,11 @@ def market_clock():
 
 
 @pytest.fixture
-def server(tmp_path, market_clock):
+def server(tmp_path, market_clock, trial_repo):
     # Thursday, so tomorrow is Friday regardless of the runner's time zone.
-    app = create_market(tmp_path / "browser.db", lambda: market_clock[0])
+    app = create_market_app(
+        tmp_path / "browser.db", lambda: market_clock[0], repo=trial_repo
+    )
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]

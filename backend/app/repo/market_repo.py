@@ -225,7 +225,9 @@ class MarketRepo:
             db.close()
 
     @contextmanager
-    def connect_with_expiry(self, clock: Clock):
+    def connect_with_expiry(
+        self, clock: Clock, *, booking=None, station=None, unit=None
+    ):
         """Acquire write lock, read clock, expire due bookings, and isolate route writes in a savepoint."""
         db = sqlite3.connect(self.db_path, timeout=10)
         db.row_factory = sqlite3.Row
@@ -286,11 +288,12 @@ class MarketRepo:
     def expire_due(self, db: sqlite3.Connection, now: datetime) -> int:
         """Expire due Requested (start <= now) and Confirmed (end <= now) bookings."""
         today_iso = now.date().isoformat()
+        scope, args = lifecycle.scope_filter(db)
         candidates = db.execute(
-            """SELECT b.id,b.day,b.start_hour,b.end_hour,b.status
-               FROM bookings b
-               WHERE b.status IN ('Requested', 'Confirmed') AND b.day <= ?""",
-            (today_iso,),
+            f"""SELECT b.id,b.day,b.start_hour,b.end_hour,b.status
+               FROM {lifecycle.calendar(db)} b
+               WHERE b.status IN ('Requested', 'Confirmed') AND b.day <= ? {scope}""",
+            (today_iso, *args),
         ).fetchall()
         expired_count = 0
         for row in candidates:
