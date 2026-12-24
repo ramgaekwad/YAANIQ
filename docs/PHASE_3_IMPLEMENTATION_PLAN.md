@@ -3,6 +3,14 @@
 **Local assessment · 23 December 2026**
 [Requirements R09–R10](PRD.md#acceptance-criteria) · [Tests T09–T11](TESTING_STRATEGY.md#phases-35--planned-release-checks) · [Risks K06–K07](RISK_REGISTER.md) · [Team roles](TEAM_RESPONSIBILITIES.md)
 
+## Location and navigation follow-up · 24 December 2026
+
+YAANIQ-304 through 306 now support local Pune place suggestions, neighbourhood selection by pin, nearby road and landmark lookup, and driving previews with distance and estimated arrival time. See [demo instructions](../README.md#explore-pune-demo-chargers) and [coverage limits](../web/data/README.md). These previews use fictional public destinations. External routing and disclosure of real home locations remain disabled pending review under YAANIQ-307.
+
+## Location privacy follow-up · 24 December 2026
+
+YAANIQ-307 now includes owner revocation, automatic removal on a move or archive, short server-limited views and cancellation of late responses. The [T10 checks](TESTING_STRATEGY.md#yaaniq-307--location-privacy) cover the fictional trial. [Listing name screening](../backend/app/services/location_privacy.py) reduces accidental disclosure. Joint policy review and any use of real addresses remain outstanding.
+
 ## Progress on 23 December 2026
 
 | Step | Local evidence | Still open |

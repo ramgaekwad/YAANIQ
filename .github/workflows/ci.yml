@@ -30,6 +30,8 @@ jobs:
           node --check web/market.js
           node --check web/map.js
           node --check web/nearby.js
+          node --check web/pune.js
+          node --check web/navigation.js
           node --check web/discovery.js
           node --check web/inventory.js
           node --check web/visits.js

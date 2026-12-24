@@ -1,6 +1,6 @@
 # YAANIQ | EV charging marketplace
 
-YAANIQ helps drivers find a charger and reserve time with a host. The local demo uses eight fictional Pune listings. Explore shows real Pune streets with fictional neighbourhood pins. These pins are unsuitable for directions.
+YAANIQ helps drivers find a charger and reserve time with a host. The local demo uses eight fictional Pune listings. Explore shows real Pune streets with fictional neighbourhood pins. Drivers can preview routes to the demo areas. The pins do not identify real chargers.
 
 **Payment stays between driver and host.** They arrange it independently, for example through their own UPI apps. YAANIQ displays an estimated price and manages the reservation. It does not initiate, collect, verify or refund money. No money changes hands in the demo.
 
@@ -34,6 +34,8 @@ python -m venv .venv
 node --check web/market.js
 node --check web/map.js
 node --check web/nearby.js
+node --check web/pune.js
+node --check web/navigation.js
 node --check web/discovery.js
 node --check web/inventory.js
 node --check web/visits.js
@@ -49,6 +51,8 @@ python3.13 -m venv .venv
 node --check web/market.js
 node --check web/map.js
 node --check web/nearby.js
+node --check web/pune.js
+node --check web/navigation.js
 node --check web/discovery.js
 node --check web/inventory.js
 node --check web/visits.js
@@ -70,6 +74,8 @@ ruff format --check backend/app backend/market.py tests/unit tests/integration t
 node --check web/market.js
 node --check web/map.js
 node --check web/nearby.js
+node --check web/pune.js
+node --check web/navigation.js
 node --check web/discovery.js
 node --check web/inventory.js
 node --check web/visits.js
@@ -101,7 +107,23 @@ python3 -m pip install -r backend/postgres-requirements.txt
 
 Open [the trial](http://127.0.0.1:8011), register a fictional account, publish a station in **Host space** and select **Units**. Add connectors to share a calendar or add a unit for independent bookings. To test fictional entrances, set `YAANIQ_DEMO_GATES=1` before starting the trial. See the [local verification report](docs/PHASE_3_COMPLETION_REPORT.md) for release limits.
 
+### Location privacy in the trial
+
+Only fictional neighbourhoods appear on charger pins. Use a name such as **Demo Court**. The app checks listing names for common address, coordinate and contact patterns. Screening can miss identifying text or reject a harmless name, so keep all details fictional.
+
+The optional PostgreSQL trial supports three fictional entrances. Sharing is off by default. With the trial enabled, open **Host space → Demo entrance** to set a label. Select **Stop sharing and remove entrance** and save to revoke access. Changing the neighbourhood or archiving the listing also removes the old label.
+
+Only the assigned driver can open **My bookings → Demo entrance**. For a confirmed 10:00–11:00 booking the window runs from 09:45 until just before 11:00 IST. An active visit retains access until it ends. Each view lasts up to ten seconds and closes on a failed access check. The label never serves as a map or route destination.
+
 ## Explore Pune demo chargers
+
+Try **Pune Junction** or **North Main Road** in Explore. Pick a suggestion with the mouse or use the arrow keys and Enter. The list and pins show nearby chargers. **Clear place** removes the search centre.
+
+Open a listing and choose **Directions to demo area**. Start from the current search centre, a neighbourhood or another street or landmark. **Preview route** steps through the roads. Driving distance and ETA use nearby road points and estimated speeds without live traffic. A route outline remains available when the street map fails. Do not use these previews for live navigation.
+
+In **Host space**, publish or edit a listing and open **Choose neighbourhood on map**. Search for a public place, click the map or drag the pin. The editor shows a nearby landmark or road and selects the nearest demo neighbourhood within 5 km. Only the selected neighbourhood is saved. Keep private addresses out of the demo.
+
+Place search and driving previews run in the browser using a bundled [OpenStreetMap extract](web/data/README.md) covering part of Pune. No geocoding or routing account is needed. Street names use representative points and address coverage is partial.
 
 Choose **Use my location** for a one-time nearby search on localhost or HTTPS. Allow location access when prompted. YAANIQ shows the nearest matches first within 5 km, or reuses a radius you already selected. Change the radius to 1, 2, 5, 10 or 25 km. A blue dot on the street map shows your approximate position when there are results. If you're outside the demo area or prefer manual search, choose a Pune neighbourhood in **More filters**.
 

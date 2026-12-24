@@ -59,38 +59,57 @@ function updateTimers() {
 }
 setInterval(updateTimers, 1000)
 
+// Open a dismissible loading view first. Closing it must also invalidate any
+// pending read, including a successful response delivered after navigation.
+let stopEntrance
+function revealEntrance(path, context, button) {
+  if (document.hidden || !reconnect.hidden) return
+  popup('Fictional entrance', context + '<p id="entrance-view" role="status">Checking access…</p><small>Private demo detail · Hidden automatically within 10 seconds.</small>', button)
+  const target = $('#entrance-view')
+  const controller = new AbortController()
+  let expiry, check, timeout
+  let deadline = performance.now() + 10000
+  stopEntrance = () => {
+    stopEntrance = null
+    controller.abort()
+    clearTimeout(expiry)
+    clearTimeout(check)
+    clearTimeout(timeout)
+    target.replaceChildren()
+  }
+  function hide() {
+    if (target.isConnected) closeModal()
+  }
+  async function read() {
+    const sent = performance.now()
+    timeout = setTimeout(hide, 3000)
+    try {
+      const result = await api(path, undefined, 'GET', controller.signal)
+      if (controller.signal.aborted || !target.isConnected) return
+      clearTimeout(timeout)
+      if (document.hidden || !reconnect.hidden || result.fictional !== true ||
+          !Number.isInteger(result.display_ms) || !/^Demo gate [ABC]$/.test(result.entrance)) return hide()
+      // Count network time against the server budget. Polls never extend it.
+      deadline = Math.min(deadline, sent + result.display_ms)
+      const remaining = deadline - performance.now()
+      if (remaining <= 0 || (target.id === 'private-entrance' && result.entrance !== target.textContent)) return hide()
+      target.textContent = result.entrance
+      target.id = 'private-entrance'
+      clearTimeout(expiry)
+      expiry = setTimeout(hide, remaining)
+      if (remaining > 2000) check = setTimeout(read, 2000)
+    } catch { hide() }
+  }
+  read()
+}
+
 async function visitAction(button) {
   const op = button.dataset.visit
   const b = data.bookings.find(item => item.id === +button.dataset.id)
   if (!b?.visit.allowed_actions.includes(op)) return
   const path = 'bookings/' + b.id + '/' + op
   const context = `<p>#${b.id} · ${esc(b.title)}${b.unit_id ? ' · Unit ' + esc(b.unit_id.slice(-6)) + ' · ' + esc(b.plug) : ''}<br>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST</p>`
-  if (op === 'arrival-details') {
-    pending = true
-    const details = await api(path, undefined, 'GET')
-    if (document.hidden) return
-    popup('Fictional entrance', context + `<p id="private-entrance">${esc(details.entrance)}</p>`,button)
-    const target = $('#private-entrance')
-    const clear = () => { if (target.isConnected) closeModal() }
-    const timer = setTimeout(clear,10000)
-    const recheck = async () => {
-      try {
-        const next = await api(path, undefined, 'GET')
-        if (next.entrance !== target.textContent) clear()
-        else if (target.isConnected) check = setTimeout(recheck,2000)
-      } catch { clear() }
-    }
-    let check = setTimeout(recheck,2000)
-    window.addEventListener('offline',clear)
-    document.addEventListener('visibilitychange',clear)
-    modal.addEventListener('close',() => {
-      clearTimeout(timer)
-      clearTimeout(check)
-      window.removeEventListener('offline',clear)
-      document.removeEventListener('visibilitychange',clear)
-    },{once:true})
-    return
-  }
+  if (op === 'arrival-details') return revealEntrance(path, context, button)
   if (op === 'history' || op === 'summary') {
     pending = true
     const result = await api(path, undefined, 'GET')
@@ -153,7 +172,7 @@ async function visitAction(button) {
 
 modal.addEventListener('close', () => { if (!pending && data) refresh(true) })
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && $('#arrival')) closeModal()
+  if (document.hidden && (stopEntrance || $('#arrival'))) closeModal()
   if (!document.hidden) { updateTimers(); refresh(true) }
 })
 window.addEventListener('online', () => refresh(true))

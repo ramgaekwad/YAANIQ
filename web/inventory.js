@@ -55,12 +55,19 @@ function editUnits(s, trigger) {
 }
 
 function editEntrance(s, trigger) {
-  popup('Demo arrival details', `<p>Choose a fictional entrance. Only the assigned driver can read it during the test window.</p>
-    <form><label>Entrance<select name="entrance">${options(['A','B','C'].map(k=>['Demo gate '+k,'Demo gate '+k]))}</select></label>
+  popup('Demo arrival details', `<p>Only the assigned driver can see this fictional entrance from 15 minutes before a confirmed booking until its end, or during an active visit.</p>
+    <form><label>Entrance<select autocomplete="off" name="entrance">${options(['A','B','C'].map(k=>['Demo gate '+k,'Demo gate '+k]))}<option value="">Stop sharing and remove entrance</option></select></label>
     <button class="primary">Save entrance</button></form>`, trigger)
+  const choice = $('dialog select')
+  choice.onchange = () => {
+    $('dialog .primary').textContent = choice.value ? 'Save entrance' : 'Stop sharing'
+  }
   submit(async body => {
-    await api('stations/' + s.id + '/arrival-details', body, 'PUT')
+    const path = 'stations/' + s.id + '/arrival-details'
+    if (body.entrance) await api(path, body, 'PUT')
+    else await api(path, undefined, 'DELETE')
     closeModal()
     await refresh()
+    notify(body.entrance ? 'Demo entrance saved' : 'Entrance removed')
   })
 }

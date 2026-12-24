@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..services.booking_rules import slot_instants
@@ -118,11 +118,19 @@ def save_layout(db, station, units):
         )
 
 
-def visible(booking, now):
+def display_ms(booking, now):
+    """Server budget for one reveal, including time spent in transit."""
+    if booking["status"] == "Active":
+        return 10_000
     start, end = slot_instants(booking["day"], booking["start"], booking["end"])
-    return booking["status"] == "Active" or (
-        booking["status"] == "Confirmed" and start - timedelta(minutes=15) <= now < end
-    )
+    if booking["status"] == "Confirmed" and start - timedelta(minutes=15) <= now < end:
+        return min(10_000, (end - now) // timedelta(milliseconds=1))
+    return 0
+
+
+def forget_entrance(db, station):
+    if hasattr(db, "inventory"):
+        db.execute("DELETE FROM arrival_details WHERE station=?", (station,))
 
 
 def routes(repo, clock, authenticate):
@@ -159,8 +167,17 @@ def routes(repo, clock, authenticate):
             )
             return {}
 
+    @router.delete("/api/stations/{key}/arrival-details")
+    def remove_entrance(key: int, request: Request):
+        if not request.app.state.demo_arrivals:
+            raise HTTPException(404, "disabled")
+        with repo.connect_with_expiry(clock, station=key) as (db, now):
+            owner(db, now, request, key)
+            forget_entrance(db, key)
+            return {}
+
     @router.get("/api/bookings/{key}/arrival-details")
-    def details(key: int, request: Request, response: Response):
+    def details(key: int, request: Request):
         if not request.app.state.demo_arrivals:
             raise HTTPException(404, "disabled")
         with repo.connect_with_expiry(clock, booking=key) as (db, now):
@@ -172,9 +189,9 @@ def routes(repo, clock, authenticate):
                 FROM calendar b JOIN arrival_details a ON a.station=b.station WHERE b.id=? AND b.driver=?""",
                 (key, uid),
             ).fetchone()
-            if not b or not visible(b, now):
+            budget = display_ms(b, now) if b else 0
+            if not budget:
                 raise HTTPException(403, "forbidden")
-            response.headers["Cache-Control"] = "no-store"
-            return {"entrance": b["entrance"], "fictional": True}
+            return {"entrance": b["entrance"], "fictional": True, "display_ms": budget}
 
     return router

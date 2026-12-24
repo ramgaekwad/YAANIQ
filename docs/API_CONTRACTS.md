@@ -13,7 +13,7 @@ Use JSON and the same browser session. Registration and login set the HttpOnly `
 | POST /api/account/register | name, password | 200 with user id and session cookie |
 | POST /api/account/login | name, password | 200 with user id and session cookie |
 | POST /api/logout | No body required | 200 and session revoked |
-| GET /api/market | No parameters | 200 with user, areas, now, stations (with schedule, blackouts, buffer_minutes), bookings, busy slots, notifications |
+| GET /api/market | No parameters | 200 with user, areas, area_points, now, stations (with schedule, blackouts, buffer_minutes), bookings, busy slots, notifications |
 | POST /api/stations | title, area, plug, kw, price, opens, closes, optional buffer_minutes | 201 with listing id |
 | PATCH /api/stations/{id} | Owner only; optional title, area, plug, kw, price, opens, closes, buffer_minutes, reset_schedule | 200 (existing quotes stay frozen; 409 if live bookings incompatible) |
 | PUT /api/stations/{id}/schedule | Owner only; 7 unique weekdays (0–6) and explicit blackouts list | 200 (422 if incomplete; 409 if live bookings fall outside) |
@@ -130,7 +130,7 @@ New errors use a string detail compatible with the current UI and a stable machi
 
 ## Phase 3 discovery contract — YAANIQ-301
 
-Original fixture for [R09 and R10](PHASE_3_IMPLEMENTATION_PLAN.md). See the implementation notes below for runtime differences. Use [the fictional fixture](phase3_examples.json) for contract tests. Its public point represents a neighbourhood and must never be used for directions.
+Original fixture for [R09 and R10](PHASE_3_IMPLEMENTATION_PLAN.md). See the implementation notes below for runtime differences. Use [the fictional fixture](phase3_examples.json) for contract tests. Its public point represents a fictional neighbourhood. It can be used for a demo route preview only.
 
 - `GET /api/discovery?area=0&plug=Type%202&day=2026-12-24&start=11&hours=1` returns the fixture's `response` at the supplied test clock. Times are IST, the area is the existing zero-based index and amounts are whole INR. The initial slice covers neighbourhood and connector filtering for a scheduled slot.
 - Return one item per available unit with only its matching connectors. A unit with two compatible plugs still gets one card. Use `unit_id` for selection and the same results for map and list. A valid empty search returns 200 with an empty array. A failed search must not be represented as zero results. Public fixtures remain view-only.
@@ -148,7 +148,10 @@ SQLite keeps its existing implicit single unit and rejects explicit unit selecti
 ### YAANIQ-305–308 · Local discovery and inventory
 
 - `GET /api/discovery` accepts optional `area` (0–7), `radius_km` (positive, up to 50), `plug`, `min_kw`, `max_price` (hourly INR), `day`, `start` and `hours` (1–4). Use a neighbourhood or a pair of public `lat` and `lon` values with radius. Never supply a home location. Start requires a date. An omitted start searches all eligible hours on the date.
+- `GET /api/market` returns `area_points` in the same order as `areas`. Each item has numeric `lat` and `lon` for the public demo centre, including areas with no listings. The host editor submits only the `area` index for location. Search text, dropped pins and route origins stay in the browser.
 - Each station on `GET /api/market` includes the same `public_point` object with numeric `lat` and `lon` as discovery. These are synthetic points shared by an entire neighbourhood.
 - The envelope contains `items`, `checked_at`, `now` and `fictional`. An undated search returns null for `starts` and `available`. A dated search returns available units with matching start hours. Check `bookable` separately for public examples. SQLite IDs for implicit units and connectors are null. Distance is null without a radius.
 - PostgreSQL owners use `PUT /api/stations/{id}/units` with a complete `units` array (1–16 entries). Each contains `buffer_minutes` (0, 15 or 30) and 1–8 `connectors` with `plug` and `kw`. Preserve existing UUIDs and omit IDs for additions. Live bookings restrict changes and historical references prevent deletion. Station creation also accepts this optional array alongside the original fields.
-- The optional demo accepts only `{"entrance":"Demo gate A"}` or the B or C variants on owner `PUT /api/stations/{id}/arrival-details`. Only the assigned driver may read `GET /api/bookings/{id}/arrival-details` during an Active visit or a Confirmed reservation from 15 minutes before start until the exclusive end. Responses disable caching. Both routes default to disabled.
+- The optional demo accepts only `{"entrance":"Demo gate A"}` or the B or C variants on owner `PUT /api/stations/{id}/arrival-details`. Only the assigned driver may read `GET /api/bookings/{id}/arrival-details` during an Active visit or a Confirmed reservation from 15 minutes before start until the exclusive end. Responses disable caching. The response contains `entrance`, `fictional: true` and `display_ms`, capped at 10,000 ms and shortened when the confirmed window is about to end. The client counts network time against that limit.
+- Owner `DELETE /api/stations/{id}/arrival-details` takes no body and returns an empty object. Repeated removal succeeds. A move to another neighbourhood or archival removes the record in the same transaction. The three entrance routes default to disabled. The next driver read after revocation returns 403. Market responses supply only the action when eligible.
+- Station creation and edits reject common address and contact patterns in public titles with 422. Unexpected location fields receive a generic validation response. Recognized unsafe titles in older listings and booking snapshots display as `Demo charger`. Linked alerts also mask matching booking titles. These checks cannot detect every identifying string.

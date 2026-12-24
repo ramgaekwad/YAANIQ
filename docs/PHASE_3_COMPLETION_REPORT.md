@@ -13,6 +13,22 @@ The assessment covers base revision `2d94d43` plus the local changes for YAANIQ-
 | T11 · Unit calendars | After a 10:00–12:00 reservation, only B offered Type 2 at 11:00. Neither connector on A was available until noon. Concurrent attempts produced one confirmation on A, and B could run independently. The original ₹120 estimate survived a rate change. |
 | Migration | The rehearsal exercised fresh and populated imports, an injected failure and import from backup. The runtime tests created fresh v3 schemas. No existing demo database was migrated. |
 
+### Location privacy · 24 December 2026
+
+The [fictional entrance trial](../README.md#location-privacy-in-the-trial) remains off by default. Owner revocation, changing the listing neighbourhood and archiving the listing remove the saved gate. Driver views use the server's remaining display time. A confirmed reservation with 500 ms remaining returned a 500 ms limit. A late response after dismissal did not reopen the dialog. The browser checks also covered going offline, leaving the page, local storage, session storage, history state and outgoing requests.
+
+The [title checks](../backend/app/services/location_privacy.py) screen common address and contact patterns and mask detected names in existing listings, booking views and linked alerts. Screening is incomplete by design. It does not erase historical database values or review backups. Test traffic uses fictional labels. Real address disclosure still requires review of the policy, deployment logs, storage and provider traffic.
+
+The SQLite and Chrome run passed 119 checks with one PostgreSQL-only skip. The combined PostgreSQL run passed 62 checks, including both migration checks and all browser journeys. One HTTP log assertion targeted the wrong test-client logger. After correcting capture, all 12 HTTP checks passed on rerun, including verification that the request path appeared without the gate value or submitted coordinate. That covers all 63 PostgreSQL checks across runs. The existing Starlette deprecation warning remains. Hosted CI and independent review remain open.
+
+### Location and navigation · 24 December 2026
+
+[Explore and the host editor](../README.md#explore-pune-demo-chargers) share a [local street and place index](../web/data/README.md). The host editor sends only the neighbourhood index for location. Driving previews use synthetic public destinations and static speed estimates. Coverage is limited to part of Pune. Real entrances, traffic and live navigation remain outside this demo.
+
+The [browser checks](TESTING_STRATEGY.md#pune-place-lookup-and-route-previews) found routes for all 56 ordered pairs of distinct demo areas. They also exercised a prohibited turn, one-way travel, keyboard search, reverse lookup, a missing extract, a street map outage and host edits. Live Chrome displayed a route from Pune Junction to the Boat Club Road demo point. The only external host observed was `tiles.openfreemap.org`. The map style still logged numeric-value warnings.
+
+The SQLite and Chrome suite passed 115 tests with one PostgreSQL-only skip. All 46 focused PostGIS checks passed across discovery, host unit editing and HTTP behaviour. Both runs reported the existing Starlette TestClient deprecation warning. The temporary PostGIS service was removed. Hosted CI remains unverified.
+
 ### Nearby search follow-up
 
 [Nearby search](../web/nearby.js) uses a one-time browser reading after permission. It ranks fictional neighbourhoods by approximate straight-line distance. Chrome checks used simulated positions at 390 and 1440 px. The only external host observed on the live map was `tiles.openfreemap.org`. Tests checked for coordinate leakage in requests and storage, location errors, cancellation, manual search and combined filters.

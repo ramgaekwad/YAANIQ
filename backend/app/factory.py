@@ -3,7 +3,10 @@
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -31,6 +34,20 @@ def create_market_app(
         yield
 
     api = FastAPI(title="YAANIQ Charging", lifespan=lifespan)
+
+    @api.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        # Default errors echo invalid inputs, including unexpected address fields.
+        if request.url.path.startswith(("/api/stations", "/api/discovery")):
+            return JSONResponse(
+                {
+                    "detail": "Check your entries and leave out private location details."
+                },
+                status_code=422,
+                headers={"Cache-Control": "no-store"},
+            )
+        return await request_validation_exception_handler(request, exc)
+
     api.state.demo_arrivals = demo_arrivals
     api.add_middleware(TrustedHostMiddleware, allowed_hosts=ALLOWED_HOSTS)
     api.include_router(build_router(repo, clock))

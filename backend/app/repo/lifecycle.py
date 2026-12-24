@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import sqlite3
 from fastapi import HTTPException
 from .migrations import micros
+from ..services.location_privacy import public_title
 from ..services.booking_rules import (
     overlaps,
     valid_window,
@@ -305,7 +306,7 @@ def transition(
                 recipient,
                 key,
                 event,
-                f"Booking #{key} at {b['snap_title'] or 'station'} ({b['day']} {b['start_hour']:02d}:00–{b['end_hour']:02d}:00 IST) was {description}.",
+                f"Booking #{key} at {public_title(b['snap_title'] or 'station')} ({b['day']} {b['start_hour']:02d}:00–{b['end_hour']:02d}:00 IST) was {description}.",
                 now.isoformat(),
             ),
         )

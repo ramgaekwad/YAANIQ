@@ -1,5 +1,16 @@
 // MapLibre draws only the base geography. Charger data stays in our DOM.
 const freeTiles = 'https://tiles.openfreemap.org'
+const streetOptions = {
+  style: freeTiles + '/styles/positron',
+  minZoom: 8, maxZoom: 18,
+  renderWorldCopies: false, attributionControl: false,
+  dragRotate: false, pitchWithRotate: false, maxPitch: 0,
+  // No credentials, access tokens, geocoding or third-party fallback service.
+  transformRequest(url) {
+    if (!url.startsWith(freeTiles + '/')) throw Error('Unexpected map source')
+    return {url, credentials:'omit', referrerPolicy:'strict-origin'}
+  }
+}
 let streetMap, mapTimeout, mapBoundsKey, pinGroups = []
 
 function disposeMap() {
@@ -39,15 +50,8 @@ function loadStreetMap(illustration) {
   try {
     map = new maplibregl.Map({
       container: 'geography',
-      style: freeTiles + '/styles/positron',
-      center: [73.89, 18.54], zoom: 12, minZoom: 8, maxZoom: 18,
-      renderWorldCopies: false, attributionControl: false,
-      dragRotate: false, pitchWithRotate: false, maxPitch: 0,
-      // No credentials, access tokens, geocoding or third-party fallback service.
-      transformRequest(url) {
-        if (!url.startsWith(freeTiles + '/')) throw Error('Unexpected map source')
-        return {url, credentials:'omit', referrerPolicy:'strict-origin'}
-      }
+      ...streetOptions,
+      center: [73.89, 18.54], zoom: 12,
     })
   } catch {
     fallback()
@@ -91,7 +95,7 @@ function updateStreetPins() {
     const dot = document.createElement('span')
     dot.id = 'my-position'
     dot.setAttribute('role', 'img')
-    dot.setAttribute('aria-label', 'Your approximate position')
+    dot.setAttribute('aria-label', nearby.label || 'Your approximate position')
     $('#pins').prepend(dot)
   }
   // Background availability checks should leave a manually panned map alone.

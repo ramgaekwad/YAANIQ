@@ -403,3 +403,55 @@ def test_disposable_demo(monkeypatch):
         state = client.get("/api/market").json()
         assert state["unit_editor"] and not state["demo_arrivals"]
         assert len(state["stations"]) == 8
+
+
+def test_owner_can_revoke_entrance_and_clear_old_location(market, caplog):
+    # Starlette may use either httpx or httpx2 for the test client.
+    caplog.set_level("INFO")
+    c, repo, now, host, driver, other, station = market
+    edit = f"/api/stations/{station}/arrival-details"
+    body = {"entrance": "Demo gate B"}
+    assert c.delete(edit, headers=host).status_code == 404
+    c.app.state.demo_arrivals = True
+    invalid = c.put(edit, headers=host, json=body | {"lat": 18.512345})
+    assert invalid.status_code == 422
+    assert "18.512345" not in invalid.text
+    c.put(edit, headers=host, json=body).raise_for_status()
+    slot = dict(station=station, day="2026-12-24", start=10, hours=1)
+    key = c.post("/api/bookings", headers=driver, json=slot).json()["id"]
+    path = f"/api/bookings/{key}/arrival-details"
+    now[0] = now[0].replace(minute=45)
+    assert c.get(path, headers=driver).status_code == 403
+    action(c, host, key, "accept").raise_for_status()
+    for actor, status in [
+        ({}, 401),
+        (other, 404),
+        (driver, 404),
+        (host | {"Origin": "https://other.test"}, 403),
+    ]:
+        response = c.delete(edit, headers=actor)
+        assert response.status_code == status
+        assert response.headers["Cache-Control"] == "no-store"
+    assert c.get(path, headers=driver).json()["display_ms"] == 10000
+    now[0] = now[0].replace(hour=10, minute=59, second=59, microsecond=500000)
+    assert c.get(path, headers=driver).json()["display_ms"] == 500
+    for _ in range(2):
+        response = c.delete(edit, headers=host)
+        response.raise_for_status()
+        assert response.headers["Cache-Control"] == "no-store"
+    assert c.get(path, headers=driver).status_code == 403
+    view = c.get("/api/market", headers=driver).json()["bookings"][0]
+    assert "arrival-details" not in view["visit"]["allowed_actions"]
+    assert path in caplog.text
+    assert "Demo gate B" not in caplog.text and "18.512345" not in caplog.text
+    now[0] = now[0].replace(hour=11, minute=0, second=0, microsecond=0)
+    for method in ("PATCH", "DELETE"):
+        c.put(edit, headers=host, json=body).raise_for_status()
+        change = {"json": {"area": 1}} if method == "PATCH" else {}
+        c.request(
+            method, f"/api/stations/{station}", headers=host, **change
+        ).raise_for_status()
+        with repo.connect() as db:
+            assert not db.execute(
+                "SELECT 1 FROM arrival_details WHERE station=?", (station,)
+            ).fetchone()

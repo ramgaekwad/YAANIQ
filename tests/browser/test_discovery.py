@@ -432,3 +432,153 @@ def test_nearby_outside_pune_and_manual_centre(profile):
     expect(page.locator(".spot")).to_have_count(8)
     expect(page.locator("#location-state")).to_be_empty()
     assert page.evaluate("nearby === null")
+
+
+@pytest.mark.parametrize("width,street", [(390, False), (1280, True)])
+def test_pune_places_and_route(profile, width, street):
+    page = profile(width, street=street)
+    if street:
+        page.route(STYLE, background_style)
+    seen = []
+    page.on("request", lambda req: seen.append(req.url))
+    page.goto("/")
+    search = page.get_by_role("searchbox")
+    search.fill("Pune Junct")
+    expect(page.locator(".suggestions [role=option]").first).to_contain_text(
+        "Pune Junction"
+    )
+    search.press("ArrowDown")
+    search.press("Enter")
+    expect(page.locator("#location-state")).to_contain_text("Near Pune Junction")
+    expect(page.locator(".spot").first).to_be_visible()
+    assert keys(page, ".pin") == keys(page, ".spot")
+    page.locator(".spot").first.click()
+    page.click("#directions summary")
+    expect(page.locator(".trip-stats")).to_contain_text("min by car")
+    if street:
+        page.wait_for_function("detailMap?.getLayer('route') != null")
+    else:
+        expect(page.locator(".route-result svg")).to_be_visible()
+    page.click(".next-leg")
+    expect(page.locator(".leg-info")).to_contain_text("1 of")
+    page.click(".previous-leg")
+    expect(page.locator(".leg-info")).to_be_empty()
+    page.fill('[aria-label="Search route start"]', "North Main Road")
+    page.locator("dialog [role=option]").first.click()
+    expect(page.locator("dialog .trip-stats")).to_be_visible()
+    page.select_option('[aria-label="Route start"]', "3")
+    expect(page.locator("dialog .trip-stats")).to_be_visible()
+    assert page.evaluate(
+        "document.querySelector('dialog').scrollWidth <= document.querySelector('dialog').clientWidth + 1"
+    )
+    page.keyboard.press("Escape")
+    assert page.evaluate("detailMap === null")
+    assert sum(url.endswith("/data/pune.json.gz") for url in seen) == 1
+    assert not any(
+        "junct" in url.lower() or "north%20main" in url.lower() for url in seen
+    )
+    page.click("#locate")
+    expect(page.locator(".spot")).to_have_count(8)
+
+
+def test_host_pin_saves_only_area(profile):
+    page = profile(1280, street=True)
+    page.route(STYLE, background_style)
+    assert page.request.post(
+        "/api/account/register", data={"name": "map_host", "password": "fictional"}
+    ).ok
+    page.goto("/#host")
+    page.click("#publish")
+    page.fill("[name=title]", "Map Court")
+    page.click("#host-pin summary")
+    box = page.locator(".detail-map")
+    page.wait_for_function("detailMap?.loaded()")
+    expect(page.locator("#host-pin [role=status]")).to_contain_text("North Main Road")
+    point = page.evaluate(
+        "() => {const {x,y} = detailMap.project([73.9,18.55]);return {x,y}}"
+    )
+    box.click(position=point)
+    expect(page.locator("dialog [name=area]")).to_have_value("1")
+    status = page.locator("#host-pin [role=status]")
+    expect(status).to_contain_text("Kalyani Nagar")
+    assert status.inner_text().startswith("Near ")
+    with page.expect_request("**/api/stations") as request:
+        page.click("dialog .primary")
+    body = request.value.post_data_json
+    assert body["area"] == 1
+    assert not {"lat", "lon", "address", "point", "public_point"} & body.keys()
+    page.click("[data-edit]")
+    expect(page.locator("dialog [name=area]")).to_have_value("1")
+    page.click("#host-pin summary")
+    page.fill("#host-pin input", "Pune Junc")
+    page.locator("dialog [role=option]").first.click()
+    expect(page.locator("dialog [name=area]")).not_to_have_value("1")
+    page.click("dialog .primary")
+    expect(page.locator("dialog")).not_to_be_visible()
+
+
+def test_pune_extract_missing_preserves_directory(profile):
+    page = profile(390)
+    page.route("**/data/pune.json.gz", lambda r: r.abort())
+    page.goto("/")
+    page.get_by_role("searchbox").fill("Riverside")
+    expect(page.locator(".suggestions")).to_contain_text("unavailable")
+    page.keyboard.press("Escape")
+    page.click(".spot")
+    page.click("#directions summary")
+    page.select_option('[aria-label="Route start"]', "0")
+    expect(page.locator(".route-result")).to_contain_text("unavailable")
+    expect(page.locator("dialog")).to_contain_text("Public demo station")
+
+
+def test_pune_route_rules_and_geocoding(profile):
+    page = profile(1280)
+    page.goto("/")
+    result = page.evaluate(
+        """() => {
+          const a = [73.88,18.54], b = [73.89,18.54], c = [73.90,18.54], d = [73.89,18.55]
+          const network = {
+            bounds:[73.81,18.475,73.97,18.605], coords:[a,b,c,d], isolated:[],
+            names:['','First Road','Direct','Detour'],
+            roads:[[1,-36,0,1],[2,36,1,2],[3,36,1,3,2]],
+            places:[['Station','First Road',...a]], rules:[[1,0,1,false]]
+          }
+          const index = createPuneIndex(network)
+          const trip = index.route(a,c)
+          return {
+            roads:trip.legs.map(l => l.name), metres:trip.metres, seconds:trip.seconds,
+            oneWay:index.route(b,a), outside:index.route([72,18],a),
+            tooFar:index.route([73.95,18.59],a), same:index.route(a,a).metres,
+            street:index.reverse([73.885,18.54]), landmark:index.reverse(a),
+            place:index.suggest('First Rd, Pune')[0].name
+          }
+        }"""
+    )
+    assert result["roads"] == ["First Road", "Detour"]
+    assert result["seconds"] == pytest.approx(result["metres"] / 10)
+    assert result["oneWay"] is result["outside"] is result["tooFar"] is None
+    assert result["same"] == 0
+    assert result["street"] == result["place"] == "First Road"
+    assert result["landmark"] == "Station, First Road"
+
+
+def test_pune_routes_connect_all_demo_areas(profile):
+    page = profile(1280)
+    page.goto("/")
+    page.wait_for_selector(".spot")
+    missing = page.evaluate(
+        """async () => {
+          const index = await loadPune()
+          const points = data.area_points.map(toXY)
+          const missing = []
+          for (const a of points) {
+            for (const b of points) {
+              if (a === b) continue
+              const trip = index.route(a,b)
+              if (!(trip?.metres > 0 && trip.seconds > 0)) missing.push([a,b])
+            }
+          }
+          return missing
+        }"""
+    )
+    assert missing == []

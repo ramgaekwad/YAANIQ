@@ -99,7 +99,7 @@ Measure request-to-confirmation rate, successful cross-account walkthroughs, rej
 
 | Component | Implemented in this checkout |
 | --- | --- |
-| [Browser](../web/market.js) | HTML, CSS and JavaScript. Explore, My bookings, Host space and notifications. Five seeded homes confirm immediately. Three public stations are view-only. OpenFreeMap provides real streets with fictional charger locations. Routing is disabled. |
+| [Browser](../web/market.js) | HTML, CSS and JavaScript. Explore, My bookings, Host space and notifications. Five seeded homes confirm immediately. Three public stations are view-only. OpenFreeMap provides real streets with fictional charger locations. Local route previews stop at fictional neighbourhood points. Directions to homes remain disabled. |
 | [FastAPI](../backend/app/api/routes.py) | Cookie sessions, host schedules, blackout dates, booking requests, approval, cancellation, conflicts and expiry. |
 | [Visits](../backend/app/api/visits.py) | Role-specific actions, code issue and verification, completion, reporting, history and summary. Only attended host-created homes support check-in. |
 | [SQLite](DATABASE_DESIGN.md) | Accounts, listings, schedules, reservations, events, charging sessions, code digests and retry receipts. Migration 0004 adds arrival support. |

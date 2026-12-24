@@ -782,3 +782,54 @@ def test_owner_controls_and_booking_boundaries(env):
         client.post(f"/api/notifications/{note}/read", headers=host).status_code == 404
     )
     assert client.delete(path, headers=host).status_code == 409
+
+
+def test_location_fields_stay_out_of_titles_and_validation_errors(env):
+    client, path, _ = env
+    host = register(client, "privacy_host")
+    listing = dict(
+        title="Demo Court", area=0, plug="Type 2", kw=7.4, price=60, opens=7, closes=20
+    )
+    sid = client.post("/api/stations", json=listing, headers=host).json()["id"]
+    for field, value in [
+        ("title", "Flat 23, Example Road"),
+        ("title", "Demo gate B"),
+        ("title", "18.512345, 73.812345"),
+        ("title", "A-103 Example Court"),
+        ("title", "18.54, 73.89"),
+        ("title", "Call 99999 99999"),
+        ("title", "फ्लॅट १२३"),
+        ("address", "Example Street"),
+        ("lat", 18.512345),
+    ]:
+        update = {field: value}
+        for response in (
+            client.post("/api/stations", headers=host, json=listing | update),
+            client.patch(f"/api/stations/{sid}", headers=host, json=update),
+        ):
+            assert response.status_code == 422
+            assert str(value) not in response.text
+    with sqlite3.connect(path) as db:
+        assert (
+            db.execute("SELECT title FROM stations WHERE id=?", (sid,)).fetchone()[0]
+            == "Demo Court"
+        )
+
+
+def test_legacy_private_title_hidden_from_listings_bookings_and_alerts(env):
+    client, path, _ = env
+    driver = register(client, "privacy_driver")
+    legacy = "Flat 42, Example Road"
+    with sqlite3.connect(path) as db:
+        db.execute("UPDATE stations SET title=? WHERE id=1", (legacy,))
+    client.post(
+        "/api/bookings",
+        headers=driver,
+        json=dict(station=1, day="2026-12-18", start=10, hours=1),
+    ).raise_for_status()
+    for surface in ("/api/market", "/api/discovery", "/api/notifications"):
+        response = client.get(surface, headers=driver)
+        response.raise_for_status()
+        assert response.headers["Cache-Control"] == "no-store"
+        assert legacy not in response.text
+        assert "Demo charger" in response.text

@@ -5,6 +5,7 @@ import sqlite3
 from typing import Literal
 from uuid import UUID
 from ..services.units import SiteDay
+from ..services.location_privacy import private_title, public_title
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -83,6 +84,31 @@ class Reservation(Payload):
     day: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     start: int = Field(ge=0, le=23)
     hours: int = Field(ge=1, le=4)
+
+
+def _check_title(title):
+    if title and private_title(title):
+        raise HTTPException(
+            422,
+            "Use a fictional listing name without addresses, directions or contact details.",
+        )
+
+
+def _notifications(db, uid):
+    rows = db.execute(
+        """SELECT n.id, n.booking_id, n.message, n.created_at, n.read_at, b.snap_title
+           FROM notifications n LEFT JOIN bookings b ON b.id=n.booking_id
+           WHERE n.user_id=? ORDER BY n.id DESC LIMIT 40""",
+        (uid,),
+    )
+    items = []
+    for row in rows:
+        item = dict(row)
+        title = item.pop("snap_title")
+        if title and private_title(title):
+            item["message"] = item["message"].replace(title, "Demo charger")
+        items.append(item)
+    return items
 
 
 def _require_user(
@@ -280,6 +306,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             stations = []
             for row in station_rows:
                 item = dict(row)
+                item["title"] = public_title(item["title"])
                 lat, lon = DEMO_POINTS[item["area"]]
                 item["public_point"] = {"lat": lat, "lon": lon}
                 if hasattr(db, "inventory"):
@@ -323,26 +350,15 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     else set()
                 )
                 for booking in bookings:
+                    booking["title"] = public_title(booking["title"])
                     booking["visit"] = visits.Visit(db, now, booking["id"], uid).view()
                     if (
                         booking["station"] in configured
                         and booking["driver"] == uid
-                        and inventory.visible(booking, now)
+                        and inventory.display_ms(booking, now)
                     ):
                         booking["visit"]["allowed_actions"].append("arrival-details")
-                notifications = list(
-                    map(
-                        dict,
-                        db.execute(
-                            """SELECT id, booking_id, message, created_at, read_at
-                               FROM notifications
-                               WHERE user_id=?
-                               ORDER BY id DESC
-                               LIMIT 40""",
-                            (uid,),
-                        ).fetchall(),
-                    )
-                )
+                notifications = _notifications(db, uid)
 
             yesterday_iso = (now.date() - timedelta(days=1)).isoformat()
             busy = list(
@@ -360,6 +376,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             return {
                 "user": user["name"] if user else None,
                 "areas": AREAS,
+                "area_points": [{"lat": lat, "lon": lon} for lat, lon in DEMO_POINTS],
                 "discovery": True,
                 "unit_editor": hasattr(db, "inventory"),
                 "demo_arrivals": request.app.state.demo_arrivals
@@ -373,6 +390,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
 
     @router.post("/api/stations", status_code=201)
     def publish(data: StationCreate, request: Request):
+        _check_title(data.title)
         if data.closes <= data.opens:
             raise HTTPException(422, "Closing time must follow opening time.")
         with repo.connect_with_expiry(clock) as (db, now):
@@ -406,6 +424,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
 
     @router.patch("/api/stations/{key}")
     def edit_station(key: int, data: StationUpdate, request: Request):
+        _check_title(data.title)
         raw_updates = data.model_dump(exclude_none=True)
         reset_schedule = bool(raw_updates.pop("reset_schedule", False))
 
@@ -479,6 +498,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 )
 
             if raw_updates:
+                if raw_updates.get("area", station["area"]) != station["area"]:
+                    inventory.forget_entrance(db, key)
                 assignments = ", ".join(f"{col}=?" for col in raw_updates)
                 db.execute(
                     f"UPDATE stations SET {assignments} WHERE id=?",
@@ -599,6 +620,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     409,
                     "Resolve or cancel active and pending bookings before archiving this listing.",
                 )
+            inventory.forget_entrance(db, key)
             db.execute(
                 "UPDATE stations SET archived=1, enabled=0 WHERE id=?",
                 (key,),
@@ -654,6 +676,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             if not station or station["kind"] != "Home" or station["owner"] == uid:
                 raise HTTPException(403, "This listing cannot be booked.")
 
+            title = public_title(station["title"])
             opens, closes, closed_for_day, is_blackout = (
                 lifecycle.get_station_day_window(db, station, chosen)
             )
@@ -727,7 +750,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                         *values,
                         amount,
                         status,
-                        station["title"],
+                        title,
                         station["area"],
                         plug,
                         kw,
@@ -755,7 +778,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 repo.add_notification(
                     db,
                     station["owner"],
-                    f"New booking request #{key} for {station['title']} on {data.day} ({data.start:02d}:00–{end:02d}:00 IST, est. ₹{amount}).",
+                    f"New booking request #{key} for {title} on {data.day} ({data.start:02d}:00–{end:02d}:00 IST, est. ₹{amount}).",
                     now.isoformat(),
                     booking_id=key,
                     event_id=event,
@@ -764,7 +787,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 repo.add_notification(
                     db,
                     uid,
-                    f"Booking #{key} confirmed at {station['title']} on {data.day} ({data.start:02d}:00–{end:02d}:00 IST, est. ₹{amount}).",
+                    f"Booking #{key} confirmed at {title} on {data.day} ({data.start:02d}:00–{end:02d}:00 IST, est. ₹{amount}).",
                     now.isoformat(),
                     booking_id=key,
                     event_id=event,
@@ -804,18 +827,11 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             return {"status": target_status}
 
     @router.get("/api/notifications")
-    def list_notifications(request: Request):
+    def list_notifications(request: Request, response: Response):
+        response.headers["Cache-Control"] = "no-store"
         with repo.connect_with_expiry(clock) as (db, now):
             uid = _require_user(repo, db, request, now)
-            rows = db.execute(
-                """SELECT id, booking_id, message, created_at, read_at
-                   FROM notifications
-                   WHERE user_id=?
-                   ORDER BY id DESC
-                   LIMIT 40""",
-                (uid,),
-            ).fetchall()
-            return {"notifications": list(map(dict, rows))}
+            return {"notifications": _notifications(db, uid)}
 
     @router.post("/api/notifications/read-all")
     def read_all_notifications(request: Request):

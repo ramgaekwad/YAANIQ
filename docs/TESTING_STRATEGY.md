@@ -73,6 +73,18 @@ For a live smoke test, open Explore on a WebGL browser and inspect Network. Veri
 
 Run `python3 -B -m pytest tests/browser/test_discovery.py -k nearby -q` with the browser dependencies installed. Tests use simulated coordinates or error callbacks, with external map traffic blocked. They cover radius changes, nearest-first ordering, combined plug and time filters, map and list agreement, an out-of-area reading, manual fallback, reset and late permission responses. They check that the simulated coordinates stay out of request URLs, bodies and browser storage.
 
+### Pune place lookup and route previews
+
+Run `python3 -B -m pytest tests/browser/test_discovery.py -k 'pune or host_pin' -q`. The tests exercise keyboard suggestions, starting point changes, street and fallback rendering, a missing data file, and host publishing and editing. A small road network checks one-way travel, a banned turn, estimated time and reverse lookup. The bundled network must connect each demo neighbourhood to every other neighbourhood in both directions.
+
+For a live check, select **Pune Junction** in Explore and open **Directions to demo area** on the first listing. Verify both route markers and the distance and ETA. Step through the preview and return to the full route. In the host editor, move a pin and confirm that the station request includes only the area index for location.
+
+### YAANIQ-307 · Location privacy
+
+Run `python3 -B -m pytest tests/browser/test_location_privacy.py tests/integration/test_phase1_marketplace.py -q` for time limits, discarded late responses, offline and page navigation behaviour, title validation and legacy names. Run the PostgreSQL suite above for authorization, expiry, host removal, cross-tab cancellation and cleanup on relocation or archival. If using a custom Compose project, export the same `COMPOSE_PROJECT_NAME` for both Docker Compose and pytest so the migration subprocess uses the intended database.
+
+Check the test client's HTTP logs, browser storage and request URLs for a fictional label. Inspect public market, discovery and notification JSON. Ordinary OpenFreeMap tile requests may reveal the region in view. Review deployment access logs and proxy settings separately before using any private addresses.
+
 ### YAANIQ-305–309 · Live checks
 
 Run [SQLite API cases](../tests/integration/test_discovery_api.py) with the standard integration suite. Both browser configurations check a radius search, a failed request and recovery. The PostgreSQL command above also covers ownership, reservation conflicts, visibility boundaries, no-store headers and revocation. Add `-s` to see the spatial query plan type, timing and row count for the generated sample. See the [Phase 3 evidence and limits](PHASE_3_COMPLETION_REPORT.md).
@@ -82,7 +94,7 @@ Run [SQLite API cases](../tests/integration/test_discovery_api.py) with the stan
 | ID | Phase | Covers | Expected result |
 | --- | --- | --- | --- |
 | T09 | 3 | R09 | Compare compatible map and list results. Simulate provider failure. Preserve the list and avoid invented distance or availability. |
-| T10 | 3 | R09 | Inspect public results and logs for precise home locations. Unrelated users cannot retrieve directions. Revoke access after cancellation. |
+| T10 | 3 | R09 | Inspect public results and logs for precise home locations. Unrelated users cannot retrieve private entrance details. Revoke access after cancellation. |
 | T11 | 3 | R10 | Replay T04 on PostgreSQL using separate connections and connectors sharing a unit. Independent units can overlap. Check midnight conversion and quote preservation. |
 | T12 | 4 | R11 | Verify role restrictions and audit history. Suspend a reported listing and deduplicate notification retries. |
 | T13 | 5 | R12 | Restore a snapshot, compare records, exercise rollback and record the decision with both reviewers. |

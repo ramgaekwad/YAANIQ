@@ -14,7 +14,7 @@ function clearNearby() {
 function syncNearbyControls() {
   const button = $('#locate'), radius = $('#near-radius')
   button.classList.toggle('selected', !!nearby)
-  button.querySelector('span').textContent = locating ? 'Cancel location' : nearby ? 'Clear location' : 'Use my location'
+  button.querySelector('span').textContent = locating ? 'Cancel location' : nearby ? (nearby.label ? 'Clear place' : 'Clear location') : 'Use my location'
   radius.hidden = !nearby
   if (nearby) radius.value = nearby.radius
   $('#sort').options[0].textContent = nearby || filters.radius ? 'Nearest first' : 'Recommended'
@@ -22,7 +22,7 @@ function syncNearbyControls() {
   const note = $('#location-state')
   if (nearby) {
     const warning = nearby.accuracy > 1000 ? ' Location accuracy is low.' : ''
-    note.textContent = 'Near you · Approximate straight-line distances to demo areas.' + warning
+    note.textContent = (nearby.label ? 'Near ' + nearby.label : 'Near you') + ' · Approximate straight-line distances to demo areas.' + warning
   } else {
     note.textContent = locating ? 'Finding your location…' : locationError
   }
@@ -40,6 +40,14 @@ function changeNearby() {
     drawPins()
   }
   results()
+}
+
+function activateCentre() {
+  delete filters.area
+  delete filters.radius
+  sort = ''
+  $('#sort').value = sort
+  changeNearby()
 }
 
 function toggleNearby() {
@@ -75,11 +83,7 @@ function toggleNearby() {
         lat: +latitude.toFixed(3), lon: +longitude.toFixed(3),
         accuracy, radius: Number(filters.radius) || 5
       }
-      delete filters.area
-      delete filters.radius
-      sort = ''
-      $('#sort').value = sort
-      changeNearby()
+      activateCentre()
     }, fail, {enableHighAccuracy:false, maximumAge:0, timeout:10000})
   } catch {
     fail()

@@ -427,6 +427,15 @@ def test_postgres_unit_editor(profile, trial_repo, server, market_clock):
     host.activate("[data-entrance]")
     host.select("entrance", 1)
     host.save()
+    host.activate("[data-entrance]")
+    h.select_option("select[name=entrance]", "")
+    expect(h.locator("dialog .primary")).to_have_text("Stop sharing")
+    with h.expect_response("**/arrival-details") as removed:
+        host.save()
+    assert removed.value.ok and removed.value.request.method == "DELETE"
+    host.activate("[data-entrance]")
+    host.select("entrance", 1)
+    host.save()
     driver.visit("explore")
     p = driver.page
     p.get_by_role("searchbox").fill("Twin Court")

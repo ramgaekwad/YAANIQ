@@ -39,7 +39,7 @@ function markStale() {
   reconnect.hidden = false
   updateFreshness()
   syncWriteControls()
-  if ($('#arrival')) closeModal()
+  if (stopEntrance || $('#arrival')) closeModal()
 }
 reconnect.onclick = () => refresh()
 window.addEventListener('offline', markStale)
@@ -60,6 +60,7 @@ async function api(path, body, method = 'POST', signal, key) {
 
 async function refresh(background = false) {
   if (background && (refreshController || modal.open || pending || document.hidden)) return
+  if (stopEntrance) closeModal()
   if (refreshController) refreshController.abort()
   if (!background) main.setAttribute('aria-busy', 'true')
   refreshController = new AbortController()
@@ -73,7 +74,7 @@ async function refresh(background = false) {
     syncWriteControls()
     clockOffset = Date.parse(nextData.now) - Date.now()
     if (data?.user !== nextData.user) {
-      if (data?.user) clearNearby()
+      if (data?.user) { query = ''; clearNearby() }
       if (modal.open) closeModal()
       hostTab = 'Overview'
       bookingTab = 'All'
@@ -156,14 +157,14 @@ function render() {
   const previousMap = $('#map')
   main.innerHTML = `<div class="top">
   <div class="search-row">
-  <label class="search">${icon('search')}<input type="search" placeholder="Search area or station" aria-label="Search area or station" value="${esc(query)}"></label>
+  <div class="search place-field">${icon('search')}<input type="search" autocomplete="off" placeholder="Station, street or landmark in Pune" aria-label="Search area or station" value="${esc(query)}"></div>
   <input id="date" type="date" aria-label="Charging date" min="${today}" max="${maxDay}" value="${slot.day || ''}">
   <select id="time" aria-label="Charging time">${options([['','Any time'], ...Array.from({length:24}, (_,i)=>[i,hour(i)])],slot.time)}</select>
   <select id="duration" aria-label="Charging duration">${options([1,2,3,4].map(i=>[i,i+' hr']),slot.hours)}</select>
   <button id="search" class="primary">${icon('search')} Search</button></div>
   <div class="filters" role="group" aria-label="Filter chargers">${['All', 'Home', 'Public'].map(s => `<button type="button" data-kind="${s}" aria-pressed="${s === kind}" class="${s === kind ? 'selected' : ''}">${s === 'All' ? 'All' : icon(s.toLowerCase()) + s}</button>`).join('')}
   <select id="plug" aria-label="Connector">${options([['', 'All plugs'], ['Type 2', 'Type 2'], ['CCS2', 'CCS2']], plug)}</select>
-  <button id="locate" type="button" aria-describedby="location-state">${icon('pin')}<span>Use my location</span></button>
+  <button id="locate" type="button" aria-describedby="location-state" title="One approximate reading stays in this tab. OpenFreeMap receives requests for the viewed area.">${icon('pin')}<span>Use my location</span></button>
   <select id="near-radius" aria-label="Radius around me" hidden>${options(searchRadii, nearby?.radius)}</select>
   <button id="advanced">More filters</button>
   <button id="reset">Reset</button></div>
@@ -201,7 +202,14 @@ function render() {
     changeNearby()
   }
   $('#refresh-availability').onclick = () => refresh()
-  $('input[type=search]').oninput = e => { query = e.target.value; results() }
+  const searchBox = $('input[type=search]')
+  searchBox.oninput = e => { query = e.target.value; results() }
+  suggestPlaces(searchBox, place => {
+    clearNearby()
+    query = searchBox.value = ''
+    nearby = {lon:place.point[0], lat:place.point[1], label:place.name, radius:Number(filters.radius) || 5}
+    activateCentre()
+  })
   $('#sort').onchange = e => { sort = e.target.value; results() }
   $('#search').onclick = () => {
     const date = $('#date'), time = $('#time').value
@@ -221,7 +229,7 @@ function render() {
       syncNearbyControls()
     }
     const centres = [['','All areas'], ...data.areas.map((a,i)=>[i,a])]
-    if (nearby) centres.unshift(['nearby','My location'])
+    if (nearby) centres.unshift(['nearby',nearby.label || 'My location'])
     popup('Advanced search & filters', `<p>Refine charging locations in Pune.</p><form>
       ${data.discovery ? `<div class="pair"><label>Neighbourhood<select name="area">${options(centres, nearby ? 'nearby' : filters.area)}</select></label>
       <label>Radius<select name="radius">${options([['','Selected area'], ...searchRadii], nearby?.radius ?? filters.radius)}</select></label></div>
@@ -265,6 +273,8 @@ function drawResults(found) {
 }
 
 function popup(title, html, trigger = null) {
+  stopEntrance?.()
+  disposeDetailMap()
   if (trigger) lastTrigger = trigger
   modal.innerHTML = `<button type="button" class="close" aria-label="Close" data-close>×</button><h2 id="dialog-title">${title}</h2>${html}<p class="error" role="alert"></p>`
   if (!modal.open) modal.showModal()
@@ -273,6 +283,8 @@ function popup(title, html, trigger = null) {
 }
 
 function closeModal() {
+  stopEntrance?.()
+  disposeDetailMap()
   if (modal.open) modal.close()
   modal.replaceChildren()
   if (lastTrigger && document.contains(lastTrigger)) lastTrigger.focus()
@@ -348,11 +360,21 @@ function booking(s) {
   const specs = s.connectors.map(c => esc(c.plug) + ' · ' + c.kw + ' kW').join('<br>')
   const details = `<img class="hero" src="${photo(s)}" alt=""><p>${data.areas[s.area]} · ${s.kind} charger · Demo listing</p><div class="summary">${specs}<br>₹${s.price}/hr estimated<br>Default hours ${hour(s.opens)} – ${hour(s.closes)} IST${s.buffer_minutes ? ` · ${s.buffer_minutes} min turnaround buffer` : ''}</div>`
   const title = esc(s.title + s.unitLabel)
+  function show(content) {
+    const directions = s.public_point && data.area_points ? '<details id="directions"><summary>Directions to demo area</summary></details>' : ''
+    popup(title, details + directions + content)
+    const panel = $('#directions')
+    if (panel) panel.ontoggle = () => {
+      if (!panel.isConnected) return
+      if (panel.open) routePanel(panel, s)
+      else removePanel(panel)
+    }
+  }
   if (s.kind === 'Public' || s.mine) {
-    return popup(title, details + (s.mine ? '<p>You manage this listing in Host space.</p>' : '<p>Public demo station. Reservations are available only for home chargers.</p>'))
+    return show(s.mine ? '<p>You manage this listing in Host space.</p>' : '<p>Public demo station. Reservations are available only for home chargers.</p>')
   }
   if (!data.user) {
-    popup(title, details + '<button type="button" class="primary" id="login">Sign in to reserve</button>')
+    show('<button type="button" class="primary" id="login">Sign in to reserve</button>')
     $('#login').onclick = () => auth(false, () => {
       const same = matches.find(item => item.key === s.key)
       if (same && same.connectors.some(c => c.connector_id === s.connectors[0].connector_id)) booking(same)
@@ -367,7 +389,7 @@ function booking(s) {
   })
   const notice = s.instant ? '<p class="quote-note">Unattended example. You can reserve this charger, but simulated check-in is unavailable.</p>' : ''
   const connectorField = s.unit_id ? `<label>Connector<select name="connector">${options(s.connectors.map(c => [c.connector_id, c.plug + ' · ' + c.kw + ' kW']))}</select></label>` : ''
-  popup(title, details + notice + `<form>${connectorField}<label>Day<select name="day">${options(dates, slot.day || dates[1][0])}</select></label>
+  show(notice + `<form>${connectorField}<label>Day<select name="day">${options(dates, slot.day || dates[1][0])}</select></label>
   <div class="pair"><label>Duration<select name="hours">${options([1, 2, 3, 4].map(i => [i, i + ' hr']), slot.hours || 1)}</select></label>
   <label>Start (IST)<select required name="start"></select></label></div>
   <p class="quote-note" id="quote-copy"></p>
@@ -412,8 +434,9 @@ function booking(s) {
 function stationFormFields(s = null) {
   const areaOpts = data.areas.map((a, i) => [i, a])
   const bufferVal = s ? (s.buffer_minutes || 0) : 0
-  return `<label>Listing name<input name="title" required minlength="3" maxlength="50" value="${esc(s ? s.title : '')}"></label>
+  return `<label>Listing name<input name="title" autocomplete="off" placeholder="Fictional name only" required minlength="3" maxlength="50" value="${esc(s ? s.title : '')}"></label>
   <label>Neighbourhood<select name="area">${options(areaOpts, s ? s.area : 0)}</select></label>
+  ${data.area_points ? '<details id="host-pin"><summary>Choose neighbourhood on map</summary></details>' : ''}
   <div class="pair"><label>Connector<select name="plug">${options([['Type 2', 'Type 2'], ['CCS2', 'CCS2']], s ? s.plug : 'Type 2')}</select></label>
   <label>Power (kW)<input name="kw" type="number" min="0.1" max="350" step=".1" required value="${s ? s.kw : 7.4}"></label></div>
   <div class="pair"><label>Hourly estimate (₹)<input name="price" type="number" min="1" max="5000" required value="${s ? s.price : 60}"></label>
@@ -424,6 +447,7 @@ function stationFormFields(s = null) {
 function publish(trigger) {
   popup('List a home charger', `<p>Use fictional details only. Leave out street addresses.</p><form>${stationFormFields()}
   <button class="primary">Publish listing</button></form>`, trigger)
+  bindHostPin()
   submit(async b => {
     for (const k of ['area', 'kw', 'price', 'opens', 'closes', 'buffer_minutes']) b[k] = +b[k]
     await api('stations', b)
@@ -437,6 +461,7 @@ function editListing(s, trigger) {
   popup(`Edit ${esc(s.title)}`, `<p>Price changes apply only to future quotes. Custom weekday overrides stay intact unless reset.</p><form>${stationFormFields(s)}
   <label class="sched-closed reset-check"><input type="checkbox" name="reset_schedule"> Reset custom weekday hours to these defaults</label>
   <button class="primary">Save changes</button></form>`, trigger)
+  bindHostPin()
   if (s.units && (s.units.length !== 1 || s.units[0].connectors.length !== 1)) {
     for (const name of ['plug','kw','buffer_minutes']) $('dialog form').elements[name].closest('label').hidden = true
   }
@@ -585,6 +610,7 @@ document.onclick = async e => {
       closeModal()
       if (d.action === 'logout') {
         authEpoch++
+        query = ''
         clearNearby()
         disposeMap()
         data = null
@@ -608,7 +634,22 @@ modal.addEventListener('cancel', e => {
   if (!pending) closeModal()
 })
 
-window.onhashchange = render
+window.onhashchange = () => {
+  if (stopEntrance || $('#directions') || $('#host-pin')) closeModal()
+  render()
+}
+window.addEventListener('pagehide', () => {
+  if (stopEntrance || $('#arrival') || $('#directions') || $('#host-pin')) closeModal()
+  clearNearby()
+  query = ''
+  disposeMap()
+})
+window.addEventListener('pageshow', event => {
+  if (event.persisted) {
+    main.replaceChildren()
+    refresh()
+  }
+})
 window.onfocus = () => { if (data) refresh(true) }
 setInterval(() => refresh(true), 20000)
 window.addEventListener('DOMContentLoaded', () => refresh())

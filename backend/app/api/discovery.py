@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..core.config import AREAS, DEMO_POINTS
 from ..repo import lifecycle
+from ..services.location_privacy import public_title
 from ..services.booking_rules import quote, valid_window
 
 
@@ -137,7 +138,7 @@ def search(db, now, f):
                 dict(
                     station=s["id"],
                     unit_id=u["unit_id"],
-                    title=s["title"],
+                    title=public_title(s["title"]),
                     area=s["area"],
                     public_point=dict(lat=point[0], lon=point[1]),
                     precision="neighbourhood",
