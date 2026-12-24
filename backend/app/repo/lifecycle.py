@@ -65,12 +65,22 @@ def occupancy(db, unit_id, buffer, now, exclude=None):
         if row["id"] == exclude:
             continue
         start, end = slot_instants(row["day"], row["start_hour"], row["end_hour"])
-        if row["ended_at"] is not None:
-            end = max(end, now + timedelta(microseconds=row["ended_at"] - micros(now)))
-        if row["status"] == "Active" and now >= end:
-            end = None
-        if end is None or end + timedelta(minutes=buffer) > now:
-            yield start, end
+        interval = busy_interval(
+            start, end, row["status"], row["ended_at"], buffer, now
+        )
+        if interval:
+            yield interval
+
+
+def busy_interval(start, end, status, ended_at, buffer, now):
+    """Use the later of scheduled and actual end, or no end for an overrun."""
+    if ended_at is not None:
+        end = max(end, now + timedelta(microseconds=ended_at - micros(now)))
+    if status == "Active" and now >= end:
+        end = None
+    if end is None or end + timedelta(minutes=buffer) > now:
+        return start, end
+    return None
 
 
 def blocked(db, unit_id, buffer, now, key):

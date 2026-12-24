@@ -1,7 +1,11 @@
 # Phase 3 implementation plan — Real maps and charging units
 
-**Local assessment · 23 December 2026**
+**Local assessment · 24 December 2026**
 [Requirements R09–R10](PRD.md#acceptance-criteria) · [Tests T09–T11](TESTING_STRATEGY.md#phases-35--planned-release-checks) · [Risks K06–K07](RISK_REGISTER.md) · [Team roles](TEAM_RESPONSIBILITIES.md)
+
+## Database readiness and verification · 24 December 2026
+
+YAANIQ-302, 303 and 305 now include the [PostgreSQL v4 integrity checks](DATABASE_DESIGN.md#trial-schema-v4--booking-and-history-integrity), runtime recovery rehearsal, simultaneous reservation tests and [HTTP load test](TESTING_STRATEGY.md#discovery-load-test). SQLite remains the default. See the [current verification report](PHASE_3_COMPLETION_REPORT.md) for the YAANIQ-309 decision, hosted workflow status and remaining reviews. The 23 December table below records the earlier assessment.
 
 ## Location and navigation follow-up · 24 December 2026
 

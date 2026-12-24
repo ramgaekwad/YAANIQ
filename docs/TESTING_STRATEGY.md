@@ -40,7 +40,7 @@ python3 -B -m pytest -q tests/postgis/rehearse.py
 docker compose -f tests/postgis/compose.yaml down
 ```
 
-The explicit rehearsal command is separate from standard pytest discovery. It generates a v4 SQLite database and backup under pytest's temporary directory. It imports each into an independent schema after checking that a failed transaction leaves no partial schema. It checks table counts, the completed visit, the original quote, next-day midnight and missing public coordinates. A second test races two connectors on A and an independent unit B. The database checks only cover the assessment schema. The separate HTTP suite uses the application repository and a loopback-only database port.
+The explicit rehearsal command is separate from standard pytest discovery. It generates a v4 SQLite database and backup under pytest's temporary directory. It imports each into an independent schema after checking that a failed transaction leaves no partial schema. It compares each imported source field, checks the completed visit, original quote and next-day midnight, and verifies that the v4 runtime populated the public points. A second test races two connectors on A and an independent unit B. Both tests install the runtime migrations. The separate HTTP suite uses the application repository and a loopback-only database port.
 
 ### Phase 3 HTTP and browser regression
 
@@ -60,6 +60,16 @@ python3 -m pip install -r backend/postgres-requirements.txt
 ```
 
 The [HTTP suite](../tests/postgis/http_lifecycle.py) seeds the second unit directly, then uses the application routes for requests, competing approvals, visit starts, retries, blocked cancellation and expiry. The browser suite also publishes a second unit through Host space, books CCS2, verifies independent Type 2 availability and cancels from a second tab while a fictional entrance is visible. The default run without `YAANIQ_TEST_PORT` still uses SQLite.
+
+### Discovery load test
+
+The [opt-in benchmark](../tests/browser/benchmark_discovery.py) uses the same temporary server as the browser journeys. Run this command inside the PostgreSQL subshell above, after exporting `YAANIQ_TEST_PORT` and before leaving the subshell.
+
+```sh
+python3 -B -m pytest tests/browser/benchmark_discovery.py -q -s -p no:cacheprovider
+```
+
+Each case starts with the eight demo listings and adds 5,000, 10,000 or 50,000 generated stations. A 500 m query selects one of eight neighbourhoods, Type 2 and one hour starting at 10:00 IST the next day. Approximately one in ten matching generated stations has a conflict. After one warm-up request, four clients make 20 requests in total. Each must return HTTP 200, exactly the available station IDs and only the requested start. Timing includes a new loopback connection, application and database work, serialization and reading the final byte. It excludes client-side JSON validation and map rendering. Report the median, nearest-rank p95 and throughput. The benchmark is excluded from normal pytest discovery to keep CI independent of machine speed.
 
 ### YAANIQ-304 · Offline discovery checks
 

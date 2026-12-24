@@ -7,6 +7,7 @@ import pytest
 @pytest.fixture
 def driver(profile):
     page = profile(1280)
+    page.clock.install(time="2026-12-17T03:30:00Z")
     snapshot = page.request.get("/api/market").json()
     snapshot.update(
         user="fictional",
@@ -52,6 +53,7 @@ def test_entrance_hidden_on_back_navigation_or_disconnection(driver):
 
 def test_entrance_short_server_window_and_stale_response(driver):
     page = driver
+    page.clock.pause_at("2026-12-17T03:31:00Z")
     page.route(
         "**/arrival-details",
         lambda route: route.fulfill(
@@ -60,7 +62,11 @@ def test_entrance_short_server_window_and_stale_response(driver):
     )
     page.click('[data-visit="arrival-details"]')
     expect(page.locator("#private-entrance")).to_have_text("Demo gate B")
-    expect(page.locator("dialog")).not_to_be_visible(timeout=1800)
+    page.clock.run_for(999)
+    assert page.locator("#private-entrance").is_visible()
+    page.clock.run_for(1)
+    assert not page.locator("dialog").is_visible()
+    page.clock.resume()
     assert "Demo gate B" not in page.content()
 
     # Simulate a delayed successful read even when the browser cannot abort it.

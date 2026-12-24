@@ -46,25 +46,55 @@ class Connection:
         return self.conn.execute(statement.replace("?", "%s"), params)
 
     def inventory(self, station):
-        units = {}
+        return self.inventories([station]).get(station, [])
+
+    def inventories(self, stations):
+        sites = {}
         for row in self.execute(
-            """SELECT u.unit_id,u.buffer_minutes,c.connector_id,c.plug,c.kw
+            """SELECT u.station,u.unit_id,u.buffer_minutes,c.connector_id,c.plug,c.kw
             FROM units u JOIN connectors c USING(unit_id)
-            WHERE u.station=? ORDER BY u.unit_id,c.connector_id""",
-            (station,),
+            WHERE u.station=ANY(?::bigint[]) ORDER BY u.station,u.unit_id,c.connector_id""",
+            (stations,),
         ):
-            unit = units.setdefault(
-                row["unit_id"],
-                dict(
-                    unit_id=row["unit_id"],
-                    buffer_minutes=row["buffer_minutes"],
-                    connectors=[],
-                ),
-            )
-            unit["connectors"].append(
+            units = sites.setdefault(row["station"], [])
+            if not units or units[-1]["unit_id"] != row["unit_id"]:
+                units.append(
+                    dict(
+                        unit_id=row["unit_id"],
+                        buffer_minutes=row["buffer_minutes"],
+                        connectors=[],
+                    )
+                )
+            units[-1]["connectors"].append(
                 {k: row[k] for k in ("connector_id", "plug", "kw")}
             )
-        return list(units.values())
+        return sites
+
+    def discovery_occupancy(self, stations, now):
+        # An unused confirmation past its end would expire during a write.
+        # Do not count it as a completed visit with a turnaround buffer.
+        busy = {}
+        for row in self.execute(
+            """SELECT b.unit_id,b.starts_at,b.ends_at,b.status,c.ended_at,u.buffer_minutes
+            FROM bookings b JOIN units u USING(unit_id)
+            LEFT JOIN charging_sessions c ON c.booking_id=b.id
+            WHERE b.station=ANY(?::bigint[]) AND (b.status='Active'
+             OR (b.status='Confirmed' AND b.ends_at>?)
+             OR (b.status IN ('Completed','Interrupted')
+                 AND (b.ends_at>? - interval '30 minutes' OR c.ended_at>?)))""",
+            (stations, now, now, micros(now) - 30 * 60 * 1_000_000),
+        ):
+            interval = lifecycle.busy_interval(
+                row["starts_at"],
+                row["ends_at"],
+                row["status"],
+                row["ended_at"],
+                row["buffer_minutes"],
+                now,
+            )
+            if interval:
+                busy.setdefault(row["unit_id"], []).append(interval)
+        return busy
 
     def lock(self, booking, station, unit):
         query = "SELECT unit_id FROM units"
@@ -78,6 +108,10 @@ class Connection:
             if unit is not None:
                 query += " AND unit_id=?"
                 args += (unit,)
+        else:
+            # Global reconciliation needs only units with live bookings.
+            query += """ WHERE unit_id IN (SELECT unit_id FROM bookings
+                         WHERE status IN ('Requested','Confirmed','Active'))"""
         self.scope = [
             r[0] for r in self.execute(query + " ORDER BY unit_id FOR UPDATE", args)
         ]
@@ -109,8 +143,16 @@ class PostgresRepo(MarketRepo):
 
     def init_schema(self, clock):
         with self.connect() as db:
-            if db.execute("SELECT version FROM schema_version").fetchone()[0] != 3:
-                raise RuntimeError("Expected Phase 3 schema v3")
+            if db.execute("SELECT version FROM schema_version").fetchone()[0] != 4:
+                raise RuntimeError("Expected Phase 3 schema v4")
+
+    @contextmanager
+    def discovery_snapshot(self, clock):
+        # Read one consistent view across candidate, connector and visit queries.
+        # The reservation path locks and checks availability again before writing.
+        with self.connect() as db:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+            yield db, read_clock(clock)
 
     @contextmanager
     def connect_with_expiry(self, clock, *, booking=None, station=None, unit=None):

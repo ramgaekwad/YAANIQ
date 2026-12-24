@@ -304,13 +304,16 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 WHERE b.status='Active' AND e.kind='overdue'""")
             }
             stations = []
+            inventories = (
+                db.inventories(station_ids) if hasattr(db, "inventory") else None
+            )
             for row in station_rows:
                 item = dict(row)
                 item["title"] = public_title(item["title"])
                 lat, lon = DEMO_POINTS[item["area"]]
                 item["public_point"] = {"lat": lat, "lon": lon}
-                if hasattr(db, "inventory"):
-                    item["units"] = db.inventory(item["id"])
+                if inventories is not None:
+                    item["units"] = inventories.get(item["id"], [])
                     for unit in item["units"]:
                         unit["unavailable"] = unit["unit_id"] in overdue
                     item["unavailable"] = all(

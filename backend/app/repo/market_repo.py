@@ -224,6 +224,9 @@ class MarketRepo:
         finally:
             db.close()
 
+    def discovery_snapshot(self, clock: Clock):
+        return self.connect_with_expiry(clock)
+
     @contextmanager
     def connect_with_expiry(
         self, clock: Clock, *, booking=None, station=None, unit=None

@@ -367,9 +367,11 @@ def test_synthetic_radius_plan(trial_repo):
         )
 
 
-@pytest.mark.parametrize("active", [False, True])
-def test_arrival_window_end(market, active):
-    c, _, now, h, d, _, station = market
+@pytest.mark.parametrize("ending", ["expire", "complete", "interrupt"])
+def test_arrival_window_end(market, ending):
+    from backend.app.repo import lifecycle
+
+    c, repo, now, h, d, _, station = market
     c.app.state.demo_arrivals = True
     c.put(
         f"/api/stations/{station}/arrival-details",
@@ -383,15 +385,35 @@ def test_arrival_window_end(market, active):
     now[0] = now[0].replace(minute=44, second=59)
     assert c.get(path, headers=d).status_code == 403
     now[0] = now[0].replace(hour=10, minute=0, second=0)
-    if active:
+    if ending != "expire":
         code = action(c, d, key, "code").json()
         action(
             c, h, key, "start", {k: code[k] for k in ("version", "code")}
         ).raise_for_status()
     now[0] = now[0].replace(hour=11)
-    if active:
+    if ending != "expire":
         assert c.get(path, headers=d).status_code == 200
-        action(c, h, key, "complete").raise_for_status()
+        later = slot | {"start": 12}
+        later.pop("station")
+        result = c.get("/api/discovery", params=later)
+        result.raise_for_status()
+        assert station not in {s["station"] for s in result.json()["items"]}
+        if ending == "complete":
+            action(c, h, key, "complete").raise_for_status()
+        else:
+            with repo.connect_with_expiry(lambda: now[0], booking=key) as (db, stamp):
+                lifecycle.transition(
+                    db,
+                    stamp,
+                    key,
+                    "interrupt",
+                    operator="reviewer",
+                    case="demo-incident",
+                    reason="simulation_fault",
+                )
+        assert station in {
+            s["station"] for s in c.get("/api/discovery", params=later).json()["items"]
+        }
     assert c.get(path, headers=d).status_code == 403
 
 
@@ -455,3 +477,134 @@ def test_owner_can_revoke_entrance_and_clear_old_location(market, caplog):
             assert not db.execute(
                 "SELECT 1 FROM arrival_details WHERE station=?", (station,)
             ).fetchone()
+
+
+def test_postgres_enforces_booking_and_history_integrity(market):
+    import psycopg
+
+    c, repo, now, host, driver, _, station = market
+    slot = dict(station=station, day="2026-12-24", start=10, hours=1)
+    key = c.post("/api/bookings", headers=driver, json=slot).json()["id"]
+
+    def rejected(statement, args=()):
+        with pytest.raises(psycopg.errors.CheckViolation), repo.connect() as db:
+            db.execute(statement, args)
+
+    insert = """INSERT INTO bookings(driver,station,unit_id,connector_id,starts_at,ends_at,amount,status)
+        SELECT driver,station,unit_id,connector_id,starts_at+interval '1 day',
+               ends_at+interval '1 day'+?::interval,amount,? FROM bookings WHERE id=?"""
+    for delta, state in [
+        ("0 hours", "Completed"),
+        ("5 minutes", "Requested"),
+        ("4 hours", "Confirmed"),
+    ]:
+        rejected(insert, (delta, state, key))
+    rejected("UPDATE bookings SET amount=1 WHERE id=?", (key,))
+    rejected("UPDATE bookings SET status='Active' WHERE id=?", (key,))
+    rejected("UPDATE bookings SET status='Confirmed' WHERE id=?", (key,))
+    rejected(
+        """INSERT INTO booking_events(booking_id,kind,actor_type,user_id,occurred_at,dedupe_key)
+        SELECT id,'accepted','host',driver,1,'fake' FROM bookings WHERE id=?""",
+        (key,),
+    )
+    open_visit = """INSERT INTO charging_sessions(booking_id,station_id,unit_id,started_at)
+        SELECT id,station,unit_id,1 FROM bookings WHERE id=?"""
+    rejected(open_visit, (key,))
+    action(c, host, key, "accept").raise_for_status()
+    rejected(open_visit, (key,))  # A missing status transition must fail at commit.
+    now[0] = now[0].replace(hour=10)
+    code = action(c, driver, key, "code").json()
+    action(
+        c, host, key, "start", {k: code[k] for k in ("version", "code")}
+    ).raise_for_status()
+    rejected("UPDATE charging_sessions SET started_at=0")
+    rejected("UPDATE charging_sessions SET ended_at=started_at,outcome='Completed'")
+    now[0] = now[0].replace(minute=20)
+    action(c, host, key, "complete").raise_for_status()
+    for table in ["booking_events", "session_history", "charging_sessions"]:
+        rejected(f"UPDATE {table} SET id=id")
+        rejected(f"DELETE FROM {table}")
+    rejected("UPDATE bookings SET status='Confirmed' WHERE id=?", (key,))
+    assert (
+        c.get(f"/api/bookings/{key}/summary", headers=driver).json()["estimated_inr"]
+        == 60
+    )
+
+
+def test_discovery_reads_under_lock_and_rechecks_on_reservation(market):
+    from threading import Barrier
+
+    c, repo, _, _, driver, other, _ = market
+    slot = dict(day="2026-12-24", start=11, hours=1)
+
+    def discover():
+        response = c.get("/api/discovery", params=slot | {"area": 0})
+        response.raise_for_status()
+        return {item["station"] for item in response.json()["items"]}
+
+    # A browser can see the prior committed snapshot even while the unit is locked.
+    with repo.connect() as db:
+        db.execute("SELECT unit_id FROM units WHERE station=1 FOR UPDATE")
+        assert 1 in discover()
+    barrier = Barrier(2, timeout=10)
+
+    def reserve(actor):
+        barrier.wait()
+        return c.post(
+            "/api/bookings", headers=actor, json=slot | {"station": 1}
+        ).status_code
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(reserve, [driver, other])) == [201, 409]
+    assert 1 not in discover()
+    with repo.connect() as db:
+        assert (
+            db.execute(
+                "SELECT count(*) FROM bookings WHERE station=1 AND status='Confirmed'"
+            ).fetchone()[0]
+            == 1
+        )
+
+
+def test_discovery_snapshot_matches_default_and_respects_exceptions(market, tmp_path):
+    c, repo, now, _, _, _, station = market
+    with TestClient(
+        create_market_app(tmp_path / "trial.db", clock=lambda: now[0])
+    ) as default:
+        for filters in [
+            {},
+            dict(area=0, radius_km=5, plug="Type 2", day="2026-12-25"),
+            dict(area=1, day="2026-12-24", start=15),
+        ]:
+
+            def results(client):
+                response = client.get("/api/discovery", params=filters)
+                response.raise_for_status()
+                return [
+                    {
+                        **row,
+                        "unit_id": None,
+                        "connectors": [
+                            {**p, "connector_id": None} for p in row["connectors"]
+                        ],
+                    }
+                    for row in response.json()["items"]
+                    if row["station"] != station
+                ]
+
+            assert results(c) == results(default)
+    with repo.connect() as db:
+        db.execute(
+            "UPDATE station_schedules SET opens=12,closes=15 WHERE station_id=? AND weekday=3",
+            (station,),
+        )
+        db.execute(
+            "INSERT INTO station_blackouts VALUES (?,?)", (station, "2026-12-25")
+        )
+
+    def starts(day):
+        rows = c.get("/api/discovery", params={"day": day}).json()["items"]
+        return [item["starts"] for item in rows if item["station"] == station]
+
+    assert starts("2026-12-24") == [[12, 13, 14]]
+    assert starts("2026-12-25") == []

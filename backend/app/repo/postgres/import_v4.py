@@ -5,7 +5,7 @@ from pathlib import Path
 import sqlite3
 from uuid import NAMESPACE_URL, uuid5
 
-from ..migrations import check
+from ..migrations import validate_schema
 from ...services.booking_rules import slot_instants
 
 TABLES = (
@@ -35,7 +35,7 @@ def read_snapshot(path: Path):
         db.execute("BEGIN")
         if db.execute("PRAGMA user_version").fetchone()[0] != 4:
             raise ValueError("Expected SQLite v4")
-        check(db)
+        validate_schema(db)
         rows = {
             table: [dict(r) for r in db.execute(f"SELECT * FROM {table}")]
             for table in TABLES
@@ -106,4 +106,5 @@ def import_script(rows, schema, *, runtime=False):
         for area, (lat, lon) in enumerate(DEMO_POINTS):
             yield f"INSERT INTO demo_areas VALUES ({area},ST_SetSRID(ST_MakePoint({lon},{lat}),4326)::geography);"
         yield "UPDATE stations SET area=area;"
+        yield Path(__file__).with_name("0004_integrity.sql").read_text()
     yield "COMMIT;"

@@ -52,19 +52,35 @@ def candidates(db, f):
         centre = DEMO_POINTS[f.area] if f.area is not None else (f.lat, f.lon)
     conditions = ["enabled=1", "archived=0", "price<=?"]
     args = [f.max_price]
-    measure = "NULL"
+    measure, measure_args = "NULL", []
     if centre and hasattr(db, "inventory"):
         point = "ST_SetSRID(ST_MakePoint(?,?),4326)::geography"
+        measure_args = list(reversed(centre))
         measure = f"ST_Distance(public_point,{point},false)/1000"
         conditions.append(f"ST_DWithin(public_point,{point},?,false)")
-        args = [*reversed(centre), *args, *reversed(centre), f.radius_km * 1000]
+        args.extend([*reversed(centre), f.radius_km * 1000])
     elif f.area is not None and not centre:
         conditions.append("area=?")
         args.append(f.area)
+    # Match weekday overrides and blackouts in the candidate query, including
+    # generated listings that use the station's default opening hours.
+    hours, schedule, weekday = "s.opens,s.closes", "", []
+    if f.day:
+        hours = (
+            "coalesce(w.opens,s.opens) AS opens,coalesce(w.closes,s.closes) AS closes"
+        )
+        schedule = "LEFT JOIN station_schedules w ON w.station_id=s.id AND w.weekday=?"
+        weekday = [f.day.weekday()]
+        conditions += [
+            "coalesce(w.closed,0)=0",
+            "NOT EXISTS (SELECT 1 FROM station_blackouts x WHERE x.station_id=s.id AND x.day=?)",
+        ]
+        args.append(f.day.isoformat())
     for site in db.execute(
-        f"""SELECT id,title,area,opens,closes,price,kind,plug,kw,buffer_minutes,
-        {measure} AS distance FROM stations WHERE {" AND ".join(conditions)} ORDER BY id""",
-        args,
+        f"""SELECT s.id,title,area,{hours},price,kind,plug,kw,buffer_minutes,
+        {measure} AS distance FROM stations s {schedule}
+        WHERE {" AND ".join(conditions)} ORDER BY s.id""",
+        [*measure_args, *weekday, *args],
     ):
         point = DEMO_POINTS[site["area"]]
         distance = site["distance"]
@@ -89,13 +105,16 @@ def search(db, now, f):
                 fictional=True,
             )
         valid_window(now, day, start, f.hours, 0, 24)
-    for s, point, distance in candidates(db, f):
+    sites = list(candidates(db, f))
+    inventories = None
+    if sites and hasattr(db, "inventory"):
+        ids = [site["id"] for site, _, _ in sites]
+        inventories = db.inventories(ids)
         if day:
-            opens, closes, closed, blackout = lifecycle.get_station_day_window(
-                db, s, f.day
-            )
-            if closed or blackout:
-                continue
+            occupied = db.discovery_occupancy(ids, now)
+    for s, point, distance in sites:
+        if day:
+            opens, closes = s["opens"], s["closes"]
             starts = range(
                 max(opens, earliest),
                 closes - f.hours + 1,
@@ -103,8 +122,8 @@ def search(db, now, f):
             if f.start is not None:
                 starts = [f.start] if f.start in starts else []
         units = (
-            db.inventory(s["id"])
-            if hasattr(db, "inventory")
+            inventories.get(s["id"], [])
+            if inventories is not None
             else [
                 dict(
                     unit_id=None,
@@ -124,8 +143,10 @@ def search(db, now, f):
             slots = None
             if day:
                 buffer = u["buffer_minutes"]
-                busy = tuple(
-                    lifecycle.occupancy(db, u["unit_id"] or s["id"], buffer, now)
+                busy = (
+                    occupied.get(u["unit_id"], ())
+                    if inventories is not None
+                    else tuple(lifecycle.occupancy(db, s["id"], buffer, now))
                 )
                 slots = [
                     h
@@ -163,7 +184,7 @@ def routes(repo, clock):
     @router.get("/api/discovery")
     def discover(filters: Annotated[Filters, Query()], response: Response):
         response.headers["Cache-Control"] = "no-store"
-        with repo.connect_with_expiry(clock) as (db, now):
+        with repo.discovery_snapshot(clock) as (db, now):
             return search(db, now, filters)
 
     return router

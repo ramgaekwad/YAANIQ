@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from datetime import datetime
+import json
 from pathlib import Path
 import sqlite3
 import subprocess
@@ -109,18 +110,40 @@ def test_import_and_restore(tmp_path, monkeypatch):
     rows = read_snapshot(source)
     assert rows == read_snapshot(backup)
     schema = "trial_" + uuid4().hex
-    commands = list(import_script(rows, schema))
-    commands.insert(-2, "SELECT 1/0;")
+    commands = list(import_script(rows, schema, runtime=True))
+    commands.insert(len(commands) // 2, "SELECT 1/0;")
     sql("\n".join(commands), fail=True)
     assert sql(f"SELECT to_regnamespace('{schema}') IS NULL;") == "t"
     for path in (source, backup):
         target = "trial_" + uuid4().hex
-        sql("\n".join(import_script(read_snapshot(path), target)))
+        sql("\n".join(import_script(read_snapshot(path), target, runtime=True)))
         prefix = f"SET search_path TO {target},public; SET TIME ZONE 'Asia/Kolkata';"
-        counts = " UNION ALL ".join(f"SELECT count(*) FROM {table}" for table in rows)
-        assert sql(prefix + counts).splitlines() == [
-            str(len(items)) for items in rows.values()
-        ]
+        assert sql(prefix + "SELECT version FROM schema_version") == "4"
+        # Compare every imported field, including bytea digests, event links and
+        # receipts. Keep individual values out of failure output.
+        queries = " UNION ALL ".join(
+            f"SELECT '{table}',coalesce(jsonb_agg(t),'[]') FROM {table} t"
+            for table in rows
+        )
+        for line in sql(prefix + queries).splitlines():
+            table, payload = line.split("|", 1)
+            records = json.loads(payload)
+            expected = json.loads(
+                json.dumps(rows[table], default=lambda b: "\\x" + b.hex())
+            )
+            assert len(records) == len(expected), table
+            for row in expected:
+                match = next(
+                    (
+                        i
+                        for i, actual in enumerate(records)
+                        if row.items() <= actual.items()
+                    ),
+                    None,
+                )
+                if match is None:
+                    raise AssertionError(f"Restored data mismatch in {table}")
+                records.pop(match)
         assert sql(
             prefix
             + """SELECT b.id,b.amount,b.status,s.price,b.ends_at::timestamp
@@ -137,14 +160,13 @@ def test_import_and_restore(tmp_path, monkeypatch):
             == "1"
         )
         assert (
-            sql(prefix + "SELECT count(*) FROM stations WHERE public_point IS NOT NULL")
+            sql(prefix + "SELECT count(*) FROM stations WHERE public_point IS NULL")
             == "0"
         )
 
 
 def test_unit_calendar_race():
     from concurrent.futures import ThreadPoolExecutor
-    import json
     from threading import Barrier
 
     from backend.app.services.units import SiteDay
@@ -153,12 +175,15 @@ def test_unit_calendar_race():
     site = SiteDay(**json.loads(fixture.read_text())["site"])
     a, b = site.units
     target = "trial_" + uuid4().hex
-    sql("\n".join(import_script({}, target)))
+    sql("\n".join(import_script({}, target, runtime=True)))
     prefix = f"SET search_path TO {target},public;"
     sql(
         prefix
         + f"""
-        INSERT INTO stations(id,price) VALUES ({site.station},60);
+        INSERT INTO stations(id,price,area,plug,kw,buffer_minutes)
+          VALUES ({site.station},60,0,'Type 2',7.4,0);
+        DELETE FROM connectors;
+        DELETE FROM units;
         INSERT INTO users(id,name,is_system) VALUES (1,'one',0),(2,'two',0),(3,'three',0);
         INSERT INTO units VALUES ('{a.unit_id}',301,0),('{b.unit_id}',301,0);
         INSERT INTO connectors VALUES

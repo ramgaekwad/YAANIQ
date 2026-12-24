@@ -91,10 +91,22 @@ The first importer targets a disposable assessment database only. Mint determini
 [prepare_trial](../backend/app/repo/postgres/runtime.py) imports a read-only v4 snapshot into a new `trial_*` schema and applies [runtime migration 0002](../backend/app/repo/postgres/0002_runtime.sql) before committing. It returns a repository for `create_market_app(repo=repo)`. The default application still uses SQLite. The test setup uses a temporary database per Compose service and a separate schema per test.
 
 - PostgreSQL keeps canonical booking instants. The calendar view projects IST days and hours, including hour 24. Identity sequences start after imported IDs. The default form creates a unit and connector with the listing. The legacy form cannot modify connector specs on a multi-connector site.
-- Booking and visit commands lock the selected unit before sampling the server clock. Commands for an existing booking also serialize participant limits. Station edits lock the site's units in UUID order. Whole-market reconciliation still locks all units. Measure that cost before scaling inventory.
+- Booking and visit commands lock the selected unit before sampling the server clock. Commands for an existing booking also serialize participant limits. Station edits lock the site's units in UUID order. Whole-market reconciliation limits its unit locks to those with Requested, Confirmed or Active bookings. Discovery uses a separate read-only snapshot.
 - Reconcile expiry and overdue visits for the locked units, then run the command in a savepoint. Rejected HTTP commands preserve reconciliation. The exclusion constraint and unique open-session index provide a second check against conflicting writes.
-- Scope of this assessment is the application write path. Direct PostgreSQL writes do not yet have all the SQLite audit and immutability triggers. Do not use the assessment database as the authoritative store.
+- The PostgreSQL runtime remains an assessment store. SQLite remains authoritative until the cutover decision.
 
 ### YAANIQ-305–307 · Trial schema v3
 
-Fresh runtime imports apply [0003_discovery.sql](../backend/app/repo/postgres/0003_discovery.sql). The importer seeds eight synthetic neighbourhood points before importing stations. A trigger derives each public geography from its area on insert and on location changes. Radius queries use PostGIS geography in metres. The separate arrival_details table accepts only three fictional gate labels. The local trial creates a new schema per launch. There is no in-place production migration or change to SQLite v4.
+Fresh runtime imports apply [0003_discovery.sql](../backend/app/repo/postgres/0003_discovery.sql). After loading stations, the importer seeds eight synthetic neighbourhood points and backfills station geography. A trigger derives each public geography from its area on insert and on location changes. Radius queries use PostGIS geography in metres. The separate arrival_details table accepts only three fictional gate labels. The local trial creates a new schema per launch. There is no in-place production migration or change to SQLite v4.
+
+### Trial schema v4 · Booking and history integrity
+
+The [fourth PostgreSQL migration](../backend/app/repo/postgres/0004_integrity.sql) runs within the import transaction after the trial geography has been populated. The importer checks the source SQLite v4 schema before reading it. PostgreSQL validates slot boundaries, visit outcomes, event links and code limits, and rejects a mismatch between a booking and its imported visit.
+
+New bookings can enter Requested or Confirmed. The database checks subsequent status changes against the allowed transitions, requires a matching event and verifies the actor's relationship to the booking. It rejects changes to the quoted terms and selected unit or connector. Audit events and session history are append-only. Visits require a confirmed booking and cannot overlap on the same unit. A visit may close once. The booking and visit must agree at commit, so an incomplete start or closure rolls back.
+
+The application still enforces participant authorization, code verification, schedule exceptions and turnaround buffers. Keep database write access restricted. The trial checks do not authorize production cutover or prove protection against a database administrator.
+
+### Discovery under concurrent writes
+
+The PostgreSQL discovery endpoint uses one read-only repeatable-read transaction. It fetches matching stations with weekday overrides and blackouts, then batches connectors and, for dated searches, occupied intervals. It ignores elapsed unused confirmations and preserves overdue active visits and late closures. Search does not write expiry events. Reconciliation still occurs on market and booking operations. A reservation rechecks the slot after acquiring the relevant write lock. The SQLite demo retains its existing expiry transaction.

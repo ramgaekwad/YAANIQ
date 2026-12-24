@@ -1,10 +1,37 @@
-# Phase 3 local verification · 23 December 2026
+# Phase 3 local verification · 24 December 2026
 
 **Continue local trials and defer release.** SQLite remains the default. The [optional PostgreSQL demo](../README.md#optional-phase-3-database-assessment) starts with generated listings and a new schema. Use fictional accounts and locations only.
 
-## Scope and evidence
+## Database readiness and load testing
 
-The assessment covers base revision `2d94d43` plus the local changes for YAANIQ-304 through 309. The environment used Python 3.14, Chrome through Playwright, PostgreSQL 17 and PostGIS 3.5 in a disposable Compose service. See [test commands](TESTING_STRATEGY.md#phase-3-http-and-browser-regression) and the [implementation plan](PHASE_3_IMPLEMENTATION_PLAN.md).
+The current assessment covers `2c88635` plus the local database, discovery and test changes. The working SQLite database was left untouched. All imports, reservations and failure injection used generated records in isolated databases.
+
+### Integrity and recovery
+
+- [PostgreSQL schema v4](../backend/app/repo/postgres/0004_integrity.sql) enforces initial states, legal transitions, event origin, matching visits and immutable booking terms. It protects booking events and session history from updates and deletion, and allows a visit to close once. A deferred check rejects a visit and booking that disagree at commit.
+- The [rehearsal](../tests/postgis/rehearse.py) imported both a populated SQLite v4 file and its backup into independent runtime schemas. Every projected source field was compared, including history links, receipts and the original quote. An injected failure midway through import rolled back the schema. The source remained available. This rehearsal did not switch live writers or exercise a rollback after independent writes to both stores.
+- The [HTTP tests](../tests/postgis/http_lifecycle.py) compared discovery results on the two databases, including radius and time filters. They verified opening overrides and blackouts, competing approvals, concurrent starts and separate units. Two simultaneous instant reservations for one slot produced one HTTP 201 and one HTTP 409. The database contained one confirmation.
+- A request could read the prior committed state while another connection held the matching unit lock. PostgreSQL discovery now uses a read-only snapshot. A dated request fetches candidates with schedules, connectors and busy intervals in three data queries. Booking writes still acquire locks and recheck availability.
+
+### Full discovery request timings
+
+The [load test](TESTING_STRATEGY.md#discovery-load-test) used local Uvicorn and a disposable PostgreSQL 17 / PostGIS 3.5 service. Each size adds generated stations to eight seed listings. Four clients made 20 timed requests per size after one warm-up. All 60 responses returned the expected station IDs and start times.
+
+| Added stations | Matching units | Median | p95 | Maximum | Requests/s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,000 | 564 | 303 ms | 335 ms | 350 ms | 12.78 |
+| 10,000 | 1,126 | 382 ms | 459 ms | 491 ms | 9.64 |
+| 50,000 | 5,626 | 925 ms | 1,110 ms | 1,139 ms | 4.02 |
+
+A single first request at 5,000 generated stations took 1,286 ms on `2c88635` and 225 ms on the local revision with the same fixture. These two observations are indicative only. The table measures connection setup through receipt of the complete response for a 500 m, one-hour Type 2 search. It excludes rendering. The fixture concentrates stations at eight synthetic points. Larger result sets, real geography, write-heavy traffic, network distance and sustained demand still need evaluation before sizing a pilot. The endpoint returns all matches, so bounded responses are worth testing next.
+
+### Workflow status
+
+[Marketplace CI run 51507689271](https://github.com/ramgaekwad/YAANIQ/actions/runs/51507689271) failed on `2c88635`. The isolated browser job exceeded its 1.8-second wait for the fictional entrance dialog to close. GitHub skipped the PostGIS step. The revised [privacy test](../tests/browser/test_location_privacy.py) uses a controlled browser clock and checks visibility at 999 ms and dismissal at 1,000 ms. Production timing is unchanged. These changes remain local and have no hosted result.
+
+## Earlier assessment and follow-ups
+
+The 23 December assessment covered base revision `2d94d43` plus the local changes for YAANIQ-304 through 309. The environment used Python 3.14, Chrome through Playwright, PostgreSQL 17 and PostGIS 3.5 in a disposable Compose service. See [test commands](TESTING_STRATEGY.md#phase-3-http-and-browser-regression) and the [implementation plan](PHASE_3_IMPLEMENTATION_PLAN.md).
 
 | Check | Observed behaviour |
 | --- | --- |
@@ -51,11 +78,11 @@ The local demo now uses [MapLibre GL JS](../web/map.js) with the free [OpenFreeM
 
 ### Spatial query sample
 
-The [benchmark](../tests/postgis/http_lifecycle.py) added 5,000 synthetic stations to eight seed listings. A 500 m query at a fictional centre with an hourly price ceiling of ₹100 returned 626 candidates via a bitmap heap scan. The final run took 66.797 ms. This measures the candidate query alone. It excludes availability reconciliation, schedule and connector reads, HTTP and rendering. Discovery still locks all trial units during reconciliation. Measure full latency and lock contention with concurrent traffic before scaling.
+The [benchmark](../tests/postgis/http_lifecycle.py) added 5,000 synthetic stations to eight seed listings. A 500 m query at a fictional centre with an hourly price ceiling of ₹100 returned 626 candidates via a bitmap heap scan. The final run took 66.797 ms. This measures the candidate query alone. It excludes availability reconciliation, schedule and connector reads, HTTP and rendering. That earlier implementation locked all trial units during reconciliation. The current request timings and read-only snapshot behaviour are recorded above.
 
 ## Remaining release work
 
 - Review the selected free service for pilot traffic, licensing and privacy. OpenFreeMap has no uptime guarantee. Continue using synthetic neighbourhood points. Keep directions to real addresses disabled until review.
 - Complete the location policy review and inspect logs, caches and outbound traffic before any precise-location work. The gate trial is off by default, accepts only three labels and rechecks access every two seconds while open. The display clears after ten seconds at most under normal foreground operation.
-- Review database integrity coverage and rehearse the final cutover with the agreed rollback procedure. The trial lacks some SQLite audit and immutability triggers.
-- Record the integrated revision, hosted CI and both reviewers' decisions. None is confirmed by this local run.
+- Review the new integrity migration and agree on a cutover and rollback procedure for the target environment. Keep the verified source unchanged until the migration decision. If the target has accepted writes, freeze both stores and reconcile before any rollback.
+- Obtain a successful hosted run for the integrated revision and record both reviewers’ decisions.
