@@ -118,6 +118,8 @@ An older backup cannot show which submissions were withdrawn afterward. For a cu
 
 The command validates the snapshot, clears all evidence, invalidates live reviews and records the cleanup in a separate restored database. Existing source files are unchanged. The PostgreSQL trial likewise excludes evidence from import and invalidates live reviews. New submissions are required to earn labels again.
 
+For the [Phase 5 rehearsal](PHASE_5_RUNBOOK.md#recovery-of-an-isolated-backup), pass `--reset-access` to the same command. The recovered file also has no sessions, no live arrival codes and no staff grants. Revocations use the usual audit and assignment rules. Listing holds remain in force. Passwords and account records survive. The default restore behavior remains available for the Phase 4 exercise.
+
 Keep recovery copies isolated until post-backup staff grants, sessions, holds, bookings and alert deliveries are reconciled. Raw backups can contain expired or withdrawn selections. Do not start the app against an unsanitized backup. A demo recovery does not set a production backup retention policy.
 
 ## Phases 4–5 — Governance

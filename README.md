@@ -2,7 +2,9 @@
 
 YAANIQ helps drivers find EV chargers in Pune, compare estimated prices and reserve a time with a host. Hosts manage listings, schedules and booking requests. The demo starts with **eight fictional listings** on a real street map. Use fictional accounts and locations throughout.
 
-**Phase 4 is implemented locally.** Try the [report queue](#try-the-phase-4-report-queue) and [fictional listing review](#try-a-fictional-listing-review). The [Phase 4 report](docs/PHASE_4_COMPLETION_REPORT.md) records the tests and remaining release checks.
+**Phase 5 is in local rehearsal. Real invitations are deferred.** Start with the [implementation plan](docs/PHASE_5_IMPLEMENTATION_PLAN.md), [operating guide](docs/PHASE_5_RUNBOOK.md) and [decision record](docs/PHASE_5_DECISION.md).
+
+Try the [report queue](#try-the-phase-4-report-queue) and [fictional listing review](#try-a-fictional-listing-review). The [Phase 4 report](docs/PHASE_4_COMPLETION_REPORT.md) records the tests and remaining release checks.
 
 [Phase 3 Marketplace CI passed on `75d77c8`](https://github.com/ramgaekwad/YAANIQ/actions/runs/51510129140). The [Phase 3 report](docs/PHASE_3_COMPLETION_REPORT.md) covers database recovery, discovery performance and the reviews still needed before a pilot.
 
@@ -10,6 +12,7 @@ YAANIQ helps drivers find EV chargers in Pune, compare estimated prices and rese
 | --- | --- | --- |
 | [SQLite demo](#run-the-marketplace-locally) · default | Explore, publish a charger, book a slot and simulate a visit | `market.sqlite3` persists across restarts |
 | [PostgreSQL/PostGIS trial](#optional-phase-3-database-assessment) · Docker | Add independent charging units, share connectors on a unit and test restricted entrance details | Generated data in a disposable database |
+| [Phase 5 rehearsal](#run-the-phase-5-rehearsal) | Rehearse a failed release, restore listing holds and try local HTTPS | Temporary fictional SQLite records only |
 
 The app displays estimates in INR and uses IST for bookings. Drivers and hosts arrange payment independently. YAANIQ does not collect, verify or refund payments. Charging visits are simulated. No money changes hands in the demo.
 
@@ -45,6 +48,18 @@ Keep your existing `market.sqlite3` and stop older server processes before resta
 | `YAANIQ_VISIT_KEYS` | Required for issuing and verifying [arrival codes](docs/API_CONTRACTS.md#local-visit-setup). Keep keys private and stable across restarts. |
 | `YAANIQ_DEMO_GATES` | Set to `1` in the PostgreSQL trial to enable fictional entrance labels. Off by default. |
 | `YAANIQ_TEST_PORT` | The trial script sets this to the temporary database's loopback port. Leave unset for SQLite tests. |
+
+## Run the Phase 5 rehearsal
+
+After installing the marketplace dependencies, run the following from the repository root.
+
+```sh
+.venv/bin/python -B -m backend.app.pilot
+```
+
+The drill creates five fictional accounts, exercises an attended booking, rejects a competing request, suspends a listing and restores an isolated backup. Expect a JSON summary with `recovery` set to `passed` and `decision` set to `defer`. It leaves your existing demo untouched.
+
+For the interactive [HTTPS rehearsal](docs/PHASE_5_RUNBOOK.md#try-the-browser-rehearsal), use a local development certificate and select **Test guide** in the header. The rehearsal uses an illustrated map, disables device location and discards its records on normal shutdown. The regular demo keeps the street map and its existing settings.
 
 ## Explore Pune demo chargers
 
@@ -167,7 +182,7 @@ Only the assigned driver can open **My bookings → Demo entrance**. For a confi
 
 ## Verify the marketplace
 
-Use Node 24 and Python 3.13 to match CI. Activate the environment first with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. From the repository root run the following commands on either platform.
+Use Node 24 and Python 3.13 to match CI. The HTTPS browser test also needs OpenSSL with support for `req -addext` on your PATH. Activate the environment first with `.\.venv\Scripts\Activate.ps1` in PowerShell or `source .venv/bin/activate` in Bash. From the repository root run the following commands on either platform.
 
 ```sh
 python -m pip install -r backend/market-requirements.txt -r backend/dev-requirements.txt
@@ -182,6 +197,8 @@ node --check web/navigation.js
 node --check web/discovery.js
 node --check web/inventory.js
 node --check web/visits.js
+node --check web/operations.js
+node --check web/reviews.js
 python -B -m pytest tests/unit tests/integration tests/test_market.py tests/browser -q -p no:cacheprovider
 ```
 
@@ -194,7 +211,7 @@ For PostgreSQL, follow the [migration, recovery and regression instructions](doc
 | Goal | Read first | Then use |
 | --- | --- | --- |
 | Understand the driver and host experience | [Product requirements](docs/PRD.md) | [Acceptance criteria](docs/PRD.md#acceptance-criteria) |
-| Decide what to build next | [Phase 4 plan — Trust and operations](docs/PHASE_4_IMPLEMENTATION_PLAN.md) | [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
+| Review the pilot decision | [Phase 5 readiness](docs/PHASE_5_DECISION.md) | [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
 | Review Phase 4 results | [Phase 4 verification](docs/PHASE_4_COMPLETION_REPORT.md) | [Acceptance checks](docs/PHASE_4_IMPLEMENTATION_PLAN.md#t12-acceptance-and-release-checks) |
 | Review Phase 3 work | [Phase 3 implementation plan](docs/PHASE_3_IMPLEMENTATION_PLAN.md) | [Remaining release checks](docs/PHASE_3_COMPLETION_REPORT.md#remaining-release-work) |
 | Change the application | [Architecture](docs/SYSTEM_ARCHITECTURE.md) | [API contracts](docs/API_CONTRACTS.md) and [database design](docs/DATABASE_DESIGN.md) |

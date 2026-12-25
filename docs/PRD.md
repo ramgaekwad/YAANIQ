@@ -1,6 +1,6 @@
 # YAANIQ — Product requirements and implementation
 
-**25 December 2026 · Local prototype · Phase 4 verification**
+**25 December 2026 · Local prototype · Phase 5 rehearsal**
 
 ## Product brief
 
@@ -43,7 +43,7 @@ Drivers need a compatible connector, a usable time window and a cost estimate be
 
 The current demo uses IST, whole-hour starts and one to four hours per booking. The allowed calendar runs from today through seven days ahead, inclusive. Today's start must be later than the current hour. A slot must fit within opening hours on one day. Intervals may touch after applying the 0, 15 or 30 minute turnaround buffer, including across midnight.
 
-R01–R05 cover the local marketplace. R06–R08 have API and browser coverage. R09–R10 are in local testing, with independent charging units in the optional PostgreSQL trial. R11 has local coverage for reports, staff review, listing holds, corrections, fictional host evidence and in-app alerts. R12 remains a future pilot decision. The [test plan](TESTING_STRATEGY.md) uses these same IDs.
+R01–R05 cover the local marketplace. R06–R08 have API and browser coverage. R09–R10 are in local testing, with independent charging units in the optional PostgreSQL trial. R11 has local coverage for reports, staff review, listing holds, corrections, fictional host evidence and in-app alerts. R12 has a [local rehearsal and defer decision](PHASE_5_DECISION.md). Actual sites, support coverage and joint approval remain outstanding. The [test plan](TESTING_STRATEGY.md) uses these same IDs.
 
 ## 2. Desktop experience and pricing
 
@@ -140,7 +140,7 @@ The [booking lifecycle](API_CONTRACTS.md#booking-lifecycle) defines allowed tran
 
 ## 7. Roadmap and release acceptance
 
-The [Phase 3 plan](PHASE_3_IMPLEMENTATION_PLAN.md) covers R09 and R10. The [Phase 4 implementation plan](PHASE_4_IMPLEMENTATION_PLAN.md) documents the report, moderation and host review workflows for R11.
+The [Phase 3 plan](PHASE_3_IMPLEMENTATION_PLAN.md) covers R09 and R10. The [Phase 4 implementation plan](PHASE_4_IMPLEMENTATION_PLAN.md) documents the report, moderation and host review workflows for R11. The [Phase 5 plan](PHASE_5_IMPLEMENTATION_PLAN.md) covers R12 and [recovery exercises](PHASE_5_RUNBOOK.md).
 
 | **Phase** | **Delivery focus** | **Exit gate** |
 | --- | --- | --- |
@@ -156,7 +156,7 @@ The [Phase 3 plan](PHASE_3_IMPLEMENTATION_PLAN.md) covers R09 and R10. The [Phas
 
 - Use pytest for rules and integration with a disposable database. Verify booking conflicts, adjacent intervals, ownership, cancellation, stale requests and quote preservation. Add end-to-end coverage across two browser profiles before a release claim.
 
-- Treat deployment and pilot checks as future acceptance work. Use separate test data, restricted access to private records, recovery from backup and monitored error handling before inviting actual drivers or hosts.
+- Record approval for the actual deployment separately from local verification. Use separate test data, restricted access to private records, recovery from backup and monitored error handling before inviting actual drivers or hosts.
 
 ### Decisions to record
 

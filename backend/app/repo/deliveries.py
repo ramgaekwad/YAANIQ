@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from time import monotonic
 from starlette.concurrency import run_in_threadpool
 
 from ..core.clock import read_clock
@@ -86,11 +87,13 @@ def retry_exhausted(db):
     ).rowcount
 
 
-async def worker(repo, clock, stop):
+async def worker(repo, clock, stop, health=None):
     while not stop.is_set():
         try:
             await run_in_threadpool(cleanup, repo, clock)
             count = await run_in_threadpool(drain, repo, clock)
+            if health is not None:
+                health.last_delivery_check = monotonic()
         except Exception:
             logger.warning("Inbox worker could not reach the delivery queue")
             count = 0

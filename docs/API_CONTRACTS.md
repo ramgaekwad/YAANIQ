@@ -196,3 +196,9 @@ All routes use the existing HTTP-only session, no-store responses and server-sid
 | GET /api/operations/reviews/{id}/evidence | Only the assigned evidence reviewer. Returns the fictional selections, installed connector types, match result, version and remaining lifetime. Each successful read creates an audit event. |
 
 Approval requires a prior inspection, a complete permission fixture and exact agreement with the current listing's connector types. Revocation returns pending work to Submitted. Stale versions and conflicting writes return 409. Host alerts contain the listing number and outcome only. Public station and discovery records expose just a boolean `reviewed` for this feature.
+
+## Phase 5 local HTTPS
+
+The [staging command](PHASE_5_RUNBOOK.md#try-the-browser-rehearsal) serves HTTPS on 127.0.0.1. It disables proxy header processing and access logs. It requires an exact same-origin Origin header for writes. Staging uses the separate `__Host-yaaniq_stage` cookie with Secure, HttpOnly, SameSite Strict and path /. The market response adds `staging: true` only in this mode. The browser uses that flag for the guide and local map. Server access checks operate independently of the flag.
+
+`GET /readyz` returns `ready`, `requests` and `server_errors`. It returns 200 when the database opens at the expected version, no undelivered alert has exhausted retries and the current worker has completed a successful cycle within ten seconds. Otherwise it returns 503. Counters are process-local and exclude the probe itself and requests rejected by the initial host, scheme or origin checks. No request or participant details are returned. The endpoint exists only in the rehearsal.

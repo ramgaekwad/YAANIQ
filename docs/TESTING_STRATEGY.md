@@ -109,6 +109,17 @@ python3 -B -m pytest tests/unit/test_phase4_contract.py tests/integration/test_m
 
 Use the [PostGIS instructions](#phase-3-http-and-browser-regression) to repeat report handling in the trial. The Phase 4 suite covers dismissal, suspension, correction, restoration, revocation and delivery retries. The recovery rehearsal suspends a listing during an active visit, completes the visit and verifies the hold and pending deliveries after import. The browser walkthrough checks cards, pins, host corrections and inbox polling. The [review API tests](../tests/integration/test_reviews.py) cover conflicts, concurrent decisions, expiry, withdrawal and restoration. The [browser test](../tests/browser/test_listing_review.py) uses separate host, support, reviewer and public profiles. See the [Phase 4 verification record](PHASE_4_COMPLETION_REPORT.md).
 
+## Phase 5 rehearsal
+
+Run the [recovery and monitoring checks](../tests/integration/test_pilot.py) and [HTTPS walkthrough](../tests/browser/test_staging.py) using the [marketplace test dependencies](../README.md#verify-the-marketplace). The TLS fixture requires an OpenSSL executable supporting `req -addext`. It starts its own SQLite staging server even when the rest of the suite exercises PostGIS.
+
+```sh
+.venv/bin/python -B -m pytest tests/integration/test_pilot.py tests/browser/test_staging.py -q -p no:cacheprovider
+.venv/bin/python -B -m backend.app.pilot
+```
+
+The normal workflow discovers these tests. Check the [T13 scope](PHASE_5_IMPLEMENTATION_PLAN.md#t13-acceptance-checks) and [decision](PHASE_5_DECISION.md) before a release.
+
 ## Phases 3–5 — Planned release checks
 
 | ID | Phase | Covers | Expected result |

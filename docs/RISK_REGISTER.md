@@ -25,3 +25,5 @@ YAANIQ can investigate a booking error, misleading listing or reported misconduc
 ## Pilot decision
 
 Record the proposed area, sites, reviewers, evidence links, outstanding risks, support owner, stop conditions, rollback contact, decision and date. Defer affected sites or features when critical evidence is missing. Direct payment does not settle questions about site permissions, local operating rules or data handling.
+
+The [Phase 5 decision](PHASE_5_DECISION.md) keeps K10 open. See the [operating guide](PHASE_5_RUNBOOK.md#monitoring-and-support) for the response to a readiness failure, missing hold or loss of participant privacy.

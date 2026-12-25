@@ -16,7 +16,6 @@ from ..repo.moderation import booking_reports, roles, owner_holds, held, revise
 from ..core.clock import Clock
 from ..core.config import (
     AREAS,
-    COOKIE_NAME,
     DEMO_HOST_NAME,
     DEMO_POINTS,
     SESSION_TTL_SECONDS,
@@ -120,7 +119,7 @@ def _require_user(
     now: datetime,
     required: bool = True,
 ):
-    raw_token = request.cookies.get(COOKIE_NAME)
+    raw_token = request.cookies.get(request.app.state.cookie_name)
     uid = repo.get_session_user_id(
         db, hash_token(raw_token) if raw_token else None, now
     )
@@ -196,7 +195,10 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
 
     @router.post("/api/account/{action}")
     def account(
-        action: Literal["register", "login"], data: Account, response: Response
+        action: Literal["register", "login"],
+        data: Account,
+        request: Request,
+        response: Response,
     ):
         with repo.connect_with_expiry(clock) as (db, now):
             row = db.execute(
@@ -229,24 +231,29 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 (hash_token(raw_token), uid, now_epoch + SESSION_TTL_SECONDS),
             )
             response.set_cookie(
-                COOKIE_NAME,
+                request.app.state.cookie_name,
                 raw_token,
                 httponly=True,
                 samesite="strict",
-                secure=cookie_secure(),
+                secure=request.app.state.staging or cookie_secure(),
                 max_age=SESSION_TTL_SECONDS,
             )
         return {"id": uid}
 
     @router.post("/api/logout")
     def logout(request: Request, response: Response):
-        raw_token = request.cookies.get(COOKIE_NAME)
+        raw_token = request.cookies.get(request.app.state.cookie_name)
         if raw_token:
             with repo.connect_with_expiry(clock) as (db, now):
                 db.execute(
                     "DELETE FROM sessions WHERE token=?", (hash_token(raw_token),)
                 )
-        response.delete_cookie(COOKIE_NAME)
+        response.delete_cookie(
+            request.app.state.cookie_name,
+            secure=request.app.state.staging or cookie_secure(),
+            httponly=True,
+            samesite="strict",
+        )
         return {}
 
     @router.get("/api/market")
@@ -391,6 +398,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             )
             return {
                 "user": user["name"] if user else None,
+                **({"staging": True} if request.app.state.staging else {}),
                 "staff_roles": sorted(roles(db, uid)) if uid else [],
                 "areas": AREAS,
                 "area_points": [{"lat": lat, "lon": lon} for lat, lon in DEMO_POINTS],

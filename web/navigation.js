@@ -98,7 +98,7 @@ function makeDetailMap(box, center, offline) {
     disposeDetailMap()
     offline()
   }
-  if (!window.maplibregl) { fail(); return }
+  if (data.staging || !window.maplibregl) { fail(); return }
   try {
     map = new maplibregl.Map({...streetOptions, container:box, center, zoom:11.5,
       attributionControl:true, scrollZoom:false})
@@ -126,7 +126,7 @@ function bindHostPin() {
     if (!panel.isConnected) return
     if (!panel.open) return removePanel(panel)
     const body = panelBody(panel, `
-      <p>Search, tap the map or drag the pin. Only the nearest supported demo neighbourhood is saved. Leave out private addresses. OpenFreeMap sees the area in view.</p>
+      <p>${data.staging ? 'Search for a demo area.' : 'Search, tap the map or drag the pin.'} Only the nearest supported demo neighbourhood is saved. Leave out private addresses. ${data.staging ? 'Local preview only.' : 'OpenFreeMap sees the area in view.'}</p>
       <div class="place-field"><input disabled aria-label="Find a public place" placeholder="Street or public landmark"></div>
       <div class="detail-map"></div><p role="status">Loading streets…</p>`)
     const area = panel.closest('form').elements.area
@@ -183,7 +183,7 @@ function routePanel(panel, station) {
   const choices = data.areas.map((name,i) => [i,name])
   if (nearby) choices.unshift(['nearby', nearby.label || 'My approximate location'])
   const body = panelBody(panel, `
-    <p>Preview a drive to the public demo point in <strong>${esc(data.areas[station.area])}</strong>. This is not a charger address. OpenFreeMap sees the area in view.</p>
+    <p>Preview a drive to the public demo point in <strong>${esc(data.areas[station.area])}</strong>. This is not a charger address. ${data.staging ? 'Local preview only.' : 'OpenFreeMap sees the area in view.'}</p>
     <label>Start from<select aria-label="Route start">${options([['','Choose a starting area'], ...choices], nearby ? 'nearby' : '')}</select></label>
     <div class="place-field"><input aria-label="Search route start" placeholder="Or search a street or landmark"></div>
     <div class="route-result" role="status"></div>`)

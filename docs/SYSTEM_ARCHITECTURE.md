@@ -55,4 +55,6 @@ The [listing review routes](../backend/app/api/reviews.py) bind review status to
 
 ## Phase 5 — Controlled deployment
 
-Separate test and pilot environments. Review access, HTTPS, session configuration, log redaction, backups, monitoring and rollback. Use the [pilot decision](RISK_REGISTER.md#pilot-decision) before accepting real listings.
+The opt-in [staging process](../backend/app/staging.py) serves only HTTPS on IPv4 loopback. Every launch creates a new private SQLite directory and a process-local visit key. The [staging controls](../backend/app/core/staging.py) check origin, suppress remote map connections, restrict device features and expose aggregate readiness. The browser offers an illustrated map and temporary participant feedback. Normal demo and PostGIS startup remain separate.
+
+The [recovery exercise](../backend/app/pilot.py) runs independently with a fixed clock, deliberate delivery pause and five fictional accounts. It compares a restored snapshot before permitting the isolated client checks. See the [runbook](PHASE_5_RUNBOOK.md) and [defer decision](PHASE_5_DECISION.md).

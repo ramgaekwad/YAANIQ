@@ -32,13 +32,13 @@ function loadStreetMap(illustration) {
     disposeMap()
     panel.dataset.mode = 'illustration'
     label.textContent = 'Offline illustration · Demo locations'
-    retry.hidden = !window.maplibregl
+    retry.hidden = data.staging || !window.maplibregl
     canvas.tabIndex = 0
     if ($('#pins').children.length) drawPins()
     illustration()
   }
 
-  if (!window.maplibregl) return fallback()
+  if (data.staging || !window.maplibregl) return fallback()
   image.onload = image.onerror = null
   retry.hidden = true
   label.textContent = 'Loading Pune · Demo locations'

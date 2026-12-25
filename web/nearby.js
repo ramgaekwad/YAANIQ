@@ -13,6 +13,8 @@ function clearNearby() {
 
 function syncNearbyControls() {
   const button = $('#locate'), radius = $('#near-radius')
+  button.hidden = !!data.staging && !nearby
+  if (data.staging) button.removeAttribute('title')
   button.classList.toggle('selected', !!nearby)
   button.querySelector('span').textContent = locating ? 'Cancel location' : nearby ? (nearby.label ? 'Clear place' : 'Clear location') : 'Use my location'
   radius.hidden = !nearby

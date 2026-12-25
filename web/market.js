@@ -90,6 +90,7 @@ async function refresh(background = false) {
     }
     data = nextData
     $('#account').disabled = false
+    if (data.staging && !$('#stage-guide')) installGuide()
     renderKeepingFocus()
   } catch (e) {
     if (e.name === 'AbortError' || seq !== refreshSeq || epoch !== authEpoch) return
@@ -292,6 +293,33 @@ function closeModal() {
   modal.replaceChildren()
   if (lastTrigger && document.contains(lastTrigger)) lastTrigger.focus()
   lastTrigger = null
+}
+
+function installGuide() {
+  const guide = document.createElement('button')
+  guide.id = 'stage-guide'
+  guide.className = 'brand'
+  guide.innerHTML = '<img src="/images/yaaniq.png" alt="YAANIQ"><span>Rehearsal<small>Test guide</small></span>'
+  $('.brand').replaceWith(guide)
+  guide.onclick = () => {
+    popup('Participant guide', `<div id="guide-body">
+      <p class="stage-note">Local rehearsal · Fictional accounts only. No real journeys, charging or transfers. Test records disappear when the server stops.</p>
+      <ol>
+        <li><strong>Host</strong> — Publish a fictional home in Host space. Leave out personal details. Accept a request for a future slot.</li>
+        <li><strong>Driver</strong> — Use another browser profile. Book the listing in Explore and check My bookings for confirmation. Compare the estimate with the host.</li>
+        <li><strong>Visit</strong> — During the slot, show the arrival code only to your test host. The host verifies it and finishes the simulated visit. Compare both summaries.</li>
+        <li><strong>Issue</strong> — Use Report listing in My bookings. Check Alerts for the outcome. If access or the listing looks wrong, stop the test and tell the facilitator. No emergency dispatch or live support is available.</li>
+      </ol>
+      <label for="guide-step">Walkthrough step</label><select id="guide-step"><option>Booking</option><option>Check-in</option><option>Summary</option><option>Reporting</option></select>
+      <label for="guide-result">Result</label><select id="guide-result"><option>Worked</option><option>Unclear</option><option>Blocked</option></select>
+      <p>Read this note to the facilitator. Nothing is sent or saved.</p>
+      <output aria-live="polite"></output></div>`, guide)
+    const body = $('#guide-body')
+    body.onchange = () => {
+      body.querySelector('output').textContent = $('#guide-step').value + ' · ' + $('#guide-result').value
+    }
+    body.onchange()
+  }
 }
 
 function auth(register = false, after = () => {}) {

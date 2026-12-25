@@ -229,3 +229,13 @@ dialog:has(#directions[open]) .hero {display:none}
 #review-view .review-state {display:block;width:fit-content}
 #review-queue strong {display:block;margin:6px 0}
 #review-view .summary {overflow-wrap:anywhere}
+
+/* Local HTTPS rehearsal */
+#stage-guide {background:transparent;padding:0;line-height:1.15;text-align:left;font-size:16px;letter-spacing:0}
+#stage-guide small {display:block;color:var(--green);font-size:12px;text-decoration:underline}
+#guide-body .stage-note,#guide-body output {display:block;background:var(--tint);padding:12px;border-radius:10px;color:var(--green);font-weight:650}
+#guide-body ol {padding-left:22px;line-height:1.5}
+#guide-body li {margin:10px 0}
+#guide-body label {display:block;font-weight:600;margin-top:12px}
+#guide-body select {display:block;width:100%;margin-top:4px;padding:10px;border-radius:8px;border:1px solid var(--line);background:white;color:var(--ink)}
+.filters #locate[hidden] {display:none}
