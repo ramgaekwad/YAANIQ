@@ -2,6 +2,8 @@
 
 [Application source](../backend/market.py) · [Lifecycle](API_CONTRACTS.md#booking-lifecycle) · [Tests](TESTING_STRATEGY.md)
 
+[SQLite upgrades](#upgrade-and-recovery) · [Report storage](#phase-4-report-storage) · [Evidence](#fictional-listing-review-data) · [Backup recovery](#recover-a-demo-snapshot) · [PostGIS trial](#phase-3-assessment--yaaniq-301-and-302)
+
 ## SQLite schema version 7
 
 The local database is `market.sqlite3`. First startup applies the baseline and visit migrations. Subsequent starts verify the schema and reconcile due bookings. Each station represents one reservable resource. Use fictional data.
@@ -47,32 +49,7 @@ A writer takes the SQLite lock before reading the injected clock. Startup and li
 5. [Version four](../backend/app/repo/0004_arrivals.sql) adds arrival codes and visit receipts. All pending steps run in one transaction. An existing reservation collision aborts the upgrade for manual review, preserving both bookings. Failure rolls back schema, data and version together. [Version five](#phase-4-report-storage) adds staff grants and reports. Version six adds independent holds and inbox delivery. [Version seven](#fictional-listing-review-data) adds evidence review. Restarting at version seven validates the required objects and skips seeding and backfill. Startup reconciles overdue bookings separately after a successful migration.
 6. For recovery, stop writers, preserve the failed database and any WAL/SHM files, and follow the [snapshot restore procedure](#recover-a-demo-snapshot) on a clean path with compatible application code. Run PRAGMA integrity_check and foreign_key_check, compare IDs, counts, quotes and inbox flags and rehearse startup on a copy. Reconcile any post-upgrade writes before switching. Never point Phase 1 SQL at version two or later.
 
-## Phase 3 — Proposed PostgreSQL and PostGIS migration
-
-1. Back up SQLite and rehearse restoration. Record row counts, booking statuses and sample price estimates.
-2. Map each station to a station, a charging unit (EVSE) and a connector. Preserve links to host and driver. Add optional vehicle profiles, opening windows and schedule exceptions.
-3. Convert local day and hour pairs to timezone-aware intervals. Treat end hour 24 as midnight on the following date. Preserve historical quotes and map status casing explicitly.
-4. Store exact geography separately from public neighbourhoods. Add spatial and ownership indexes. Give each independently reservable unit its own calendar.
-5. Replay conflict tests, check counts and quotes, and rehearse rollback before switching databases.
-
-### Future database constraint
-
-The example assumes non-null UUID unit IDs, timezone-aware timestamps and lowercase statuses after migration. It is not a SQLite migration.
-
-```sql
-CREATE EXTENSION IF NOT EXISTS btree_gist;
-ALTER TABLE bookings
-  ADD CONSTRAINT valid_interval CHECK (ends_at > starts_at),
-  ADD CONSTRAINT no_overlapping_reservations
-  EXCLUDE USING gist (
-    evse_id WITH =,
-    tstzrange(starts_at, ends_at, '[)') WITH &&
-  ) WHERE (status IN ('confirmed', 'active'));
-CREATE UNIQUE INDEX one_active_session_per_unit
-  ON bookings (evse_id) WHERE status = 'active';
-```
-
-Lock the unit when confirming or starting. Check an earlier session has ended before permitting a new start. Translate interval conflicts to HTTP 409.
+The [PostgreSQL trial](#phase-3-assessment--yaaniq-301-and-302) uses the [implemented unit constraints](../backend/app/repo/postgres/0001_units.sql). Before switching stores, compare booking statuses, historical quotes and calendar boundaries against a verified SQLite backup. Rehearse rollback with independent connections.
 
 ## Phase 4 report storage
 
@@ -118,7 +95,7 @@ An older backup cannot show which submissions were withdrawn afterward. For a cu
 
 The command validates the snapshot, clears all evidence, invalidates live reviews and records the cleanup in a separate restored database. Existing source files are unchanged. The PostgreSQL trial likewise excludes evidence from import and invalidates live reviews. New submissions are required to earn labels again.
 
-For the [Phase 5 rehearsal](PHASE_5_RUNBOOK.md#recovery-of-an-isolated-backup), pass `--reset-access` to the same command. The recovered file also has no sessions, no live arrival codes and no staff grants. Revocations use the usual audit and assignment rules. Listing holds remain in force. Passwords and account records survive. The default restore behavior remains available for the Phase 4 exercise.
+For the [Phase 5 rehearsal](PILOT.md#recovery-of-an-isolated-backup), pass `--reset-access` to the same command. The recovered file also has no sessions, no live arrival codes and no staff grants. Revocations use the usual audit and assignment rules. Listing holds remain in force. Passwords and account records survive. The default restore behavior remains available for the Phase 4 exercise.
 
 Keep recovery copies isolated until post-backup staff grants, sessions, holds, bookings and alert deliveries are reconciled. Raw backups can contain expired or withdrawn selections. Do not start the app against an unsanitized backup. A demo recovery does not set a production backup retention policy.
 
@@ -130,9 +107,9 @@ Only fictional fixtures are supported. Agree on retention, deletion, role access
 
 The isolated target uses a station → unit → connector hierarchy. Keep integer station and booking IDs. Use stable UUIDs for units and connectors, with composite foreign keys enforcing that a selection belongs to its parent. Copy station schedules, rate and host membership at station scope. Move turnaround and mutual exclusion to the unit. Keep snapshots independent of subsequent rate edits.
 
-The first importer targets a disposable assessment database only. Mint deterministic UUIDs for the single legacy unit and connector on each SQLite v4–v7 station. Retain the legacy status spelling during import and derive timezone-aware half-open intervals from IST day and hours. The earlier lowercase example requires an explicit mapping before use. No precise locations can be inferred from the SQLite area index. Keep public geography nullable until neighbourhood data has been reviewed.
+The first importer targets a disposable assessment database only. Mint deterministic UUIDs for the single legacy unit and connector on each SQLite v4–v7 station. Retain the legacy status spelling during import and derive timezone-aware half-open intervals from IST day and hours. No precise locations can be inferred from the SQLite area index. Keep public geography nullable until neighbourhood data has been reviewed.
 
-[Shared fixture](phase3_examples.json) station 301 has two independent units. T11 must reject a booking through a second connector on occupied A while allowing the same interval on B. T09 checks matching available unit IDs. T10 checks that only neighbourhood-level fields reach the public response. See the [implementation plan](PHASE_3_IMPLEMENTATION_PLAN.md) for the disclosure and cutover gates.
+[Shared fixture](phase3_examples.json) station 301 has two independent units. T11 must reject a booking through a second connector on occupied A while allowing the same interval on B. T09 checks matching available unit IDs. T10 checks that only neighbourhood-level fields reach the public response. See the [remaining release checks](PILOT.md#remaining-release-checks) for the disclosure and cutover gates.
 
 ### YAANIQ-303 · Optional PostgreSQL runtime
 

@@ -2,6 +2,8 @@
 
 [Architecture](SYSTEM_ARCHITECTURE.md) · [Booking rules](PRD.md#acceptance-criteria) · [Database](DATABASE_DESIGN.md)
 
+[Bookings](#booking-lifecycle) · [Visits](#phase-2-visit-contract) · [Discovery](#phase-3-discovery-contract--yaaniq-301) · [Reports](#phase-4-report-contract--yaaniq-401) · [Staff access](#people-and-permissions) · [Staging](#phase-5-local-https)
+
 ## Phase 1 — Marketplace on port 8010
 
 [Live schema when running](http://127.0.0.1:8010/docs) · [Source](../backend/market.py)
@@ -130,7 +132,7 @@ New errors use a string detail compatible with the current UI and a stable machi
 
 ## Phase 3 discovery contract — YAANIQ-301
 
-Original fixture for [R09 and R10](PHASE_3_IMPLEMENTATION_PLAN.md). See the implementation notes below for runtime differences. Use [the fictional fixture](phase3_examples.json) for contract tests. Its public point represents a fictional neighbourhood. It can be used for a demo route preview only.
+Original fixture for [R09 and R10](PRD.md#acceptance-criteria). See the implementation notes below for runtime differences. Use [the fictional fixture](phase3_examples.json) for contract tests. Its public point represents a fictional neighbourhood. It can be used for a demo route preview only.
 
 - `GET /api/discovery?area=0&plug=Type%202&day=2026-12-24&start=11&hours=1` returns the fixture's `response` at the supplied test clock. Times are IST, the area is the existing zero-based index and amounts are whole INR. The initial slice covers neighbourhood and connector filtering for a scheduled slot.
 - Return one item per available unit with only its matching connectors. A unit with two compatible plugs still gets one card. Use `unit_id` for selection and the same results for map and list. A valid empty search returns 200 with an empty array. A failed search must not be represented as zero results. Public fixtures remain view-only.
@@ -158,7 +160,7 @@ SQLite keeps its existing implicit single unit and rejects explicit unit selecti
 
 ## Phase 4 report contract — YAANIQ-401
 
-Use the [fictional walkthrough](phase4_examples.json) and the [permissions matrix](PHASE_4_IMPLEMENTATION_PLAN.md#people-and-permissions). All operations require an active session. Private responses use no-store. Use the same UUID Idempotency-Key for an identical POST retry. A reused key with different input returns 409. Recheck access before replay.
+Use the [fictional walkthrough](phase4_examples.json) and the [permissions matrix](#people-and-permissions). All operations require an active session. Private responses use no-store. Use the same UUID Idempotency-Key for an identical POST retry. A reused key with different input returns 409. Recheck access before replay.
 
 | Route | Input and scope | Response |
 | --- | --- | --- |
@@ -169,6 +171,20 @@ Use the [fictional walkthrough](phase4_examples.json) and the [permissions matri
 | POST /api/operations/cases/{id}/actions | Support assigns an eligible reviewer by account ID. The assigned reviewer can dismiss with insufficient_information or duplicate. Include the displayed version. | Open → In review → Closed. Reject stale versions with 409. A dismissal shows the reporter a public outcome without identifying staff. |
 
 The visit report endpoint and response remain unchanged. Keep one case per visit report event, including older reports on upgrade. Never replay old alerts. The evidence permission is independent of report review.
+
+### People and permissions
+
+Host and driver remain activities of one account. Grant additional staff permissions through a trusted local provisioning command. Record grants and revocations. Registration, profile edits and the seeded system host cannot grant access.
+
+| Person | Can see and do | Boundary to test |
+| --- | --- | --- |
+| Reporter | Submit an eligible report and see their own reference, status and public outcome | No evidence, internal notes or other reports |
+| Listing owner | Submit fictional evidence, see their listing status and correction request, resubmit | Cannot see reporter identity through the case, clear a hold or approve a revision |
+| Support | Triage a queue with case ID, category, age, listing reference and status. Escalate to a reviewer | No evidence, grant management, suspension or direct booking edits |
+| Reviewer | Inspect assigned cases, dismiss, suspend or restore with a reason | No own listing or participant case. Separate permission required to inspect evidence |
+| Evidence reviewer | Inspect assigned evidence, request changes or approve a matching revision | No unrestricted file browsing or automatic permission to suspend |
+
+Check the current grant, assignment and relationship on **every** request, including retries. Exclude conflicted staff from case queues and actions. If nobody eligible is available, leave the case awaiting assignment. Credentials, arrival codes and private entrance data stay outside all staff responses. Clear private views on logout, expiry or permission loss.
 
 ### Holds and corrections — YAANIQ-405 and YAANIQ-406
 
@@ -199,6 +215,6 @@ Approval requires a prior inspection, a complete permission fixture and exact ag
 
 ## Phase 5 local HTTPS
 
-The [staging command](PHASE_5_RUNBOOK.md#try-the-browser-rehearsal) serves HTTPS on 127.0.0.1. It disables proxy header processing and access logs. It requires an exact same-origin Origin header for writes. Staging uses the separate `__Host-yaaniq_stage` cookie with Secure, HttpOnly, SameSite Strict and path /. The market response adds `staging: true` only in this mode. The browser uses that flag for the guide and local map. Server access checks operate independently of the flag.
+The [staging command](PILOT.md#try-the-browser-rehearsal) serves HTTPS on 127.0.0.1. It disables proxy header processing and access logs. It requires an exact same-origin Origin header for writes. Staging uses the separate `__Host-yaaniq_stage` cookie with Secure, HttpOnly, SameSite Strict and path /. The market response adds `staging: true` only in this mode. The browser uses that flag for the guide and local map. Server access checks operate independently of the flag.
 
 `GET /readyz` returns `ready`, `requests` and `server_errors`. It returns 200 when the database opens at the expected version, no undelivered alert has exhausted retries and the current worker has completed a successful cycle within ten seconds. Otherwise it returns 503. Counters are process-local and exclude the probe itself and requests rejected by the initial host, scheme or origin checks. No request or participant details are returned. The endpoint exists only in the rehearsal.

@@ -2,6 +2,8 @@
 
 [Requirements](PRD.md#acceptance-criteria) · [Phase exits](PRD.md#7-roadmap-and-release-acceptance) · [Marketplace tests](../tests/test_market.py)
 
+[PostGIS regression](#phase-3-http-and-browser-regression) · [Load test](#discovery-load-test) · [Moderation](#moderation-and-review-checks) · [Pilot checks](#t13-acceptance-checks) · [Results](#verification-history)
+
 ## Reproduce the checks
 
 Follow [Verify the marketplace](../README.md#verify-the-marketplace) for dependency installation, browser setup and commands. The [CI workflow](../.github/workflows/ci.yml) runs scoped Ruff lint and formatting, Node syntax, Python tests and real Playwright journeys. Battery and benchmark tests require separate dependencies and count only toward the full repository total.
@@ -16,11 +18,11 @@ Follow [Verify the marketplace](../README.md#verify-the-marketplace) for depende
 | T04 | R04 | [Concurrent reservations and approvals](../tests/test_market.py), partial overlap, exact adjacency, midnight buffers R1 and [time boundaries](../tests/unit/test_booking_rules.py). |
 | T05 | R05 | Both drivers retain ₹120 for two hours after a change from ₹60 to ₹85 per hour and reload. Booking dialog explains direct payment outside YAANIQ. |
 
-The browser fixture starts a real Uvicorn server on a temporary loopback port, with a separate SQLite database per test and a fixed Thursday in IST. Host and two drivers use independent contexts at each of 360, 390, 768, 1280 and 1440 px. At 360 and 1280 px forms and navigation use the keyboard. Dedicated tests simulate failed fetches, check form recovery, and verify that logout clears account data even when the next refresh fails. See the [historical Phase 1 report](PHASE_1_COMPLETION_REPORT.md) for the original results and limits.
+The browser fixture starts a real Uvicorn server on a temporary loopback port, with a separate SQLite database per test and a fixed Thursday in IST. Host and two drivers use independent contexts at each of 360, 390, 768, 1280 and 1440 px. At 360 and 1280 px forms and navigation use the keyboard. Dedicated tests simulate failed fetches, check form recovery, and verify that logout clears account data even when the next refresh fails.
 
 ## Phase 2 — Visit acceptance checks
 
-[Lifecycle tests](../tests/integration/test_phase2_lifecycle.py) and [visit API tests](../tests/integration/test_visits.py) cover backend behavior. The [browser suite](../tests/browser/test_marketplace.py) verifies both expiry boundaries in separate host and driver profiles. The desktop visit test changes the listing price after approval, rejects an incorrect code, reloads both profiles during an active session, drops the first completion response after commit and compares both summaries. The [Phase 2 report](PHASE_2_COMPLETION_REPORT.md) separates browser observations from API checks.
+[Lifecycle tests](../tests/integration/test_phase2_lifecycle.py) and [visit API tests](../tests/integration/test_visits.py) cover backend behavior. The [browser suite](../tests/browser/test_marketplace.py) verifies both expiry boundaries in separate host and driver profiles. The desktop visit test changes the listing price after approval, rejects an incorrect code, reloads both profiles during an active session, drops the first completion response after commit and compares both summaries.
 
 | ID | Covers | Expected result |
 | --- | --- | --- |
@@ -40,7 +42,7 @@ python3 -B -m pytest -q tests/postgis/rehearse.py
 docker compose -f tests/postgis/compose.yaml down
 ```
 
-The explicit rehearsal command is separate from standard pytest discovery. It generates a v4 SQLite database and backup under pytest's temporary directory. It imports each into an independent schema after checking that a failed transaction leaves no partial schema. It compares each imported source field, checks the completed visit, original quote and next-day midnight, and verifies that the v4 runtime populated the public points. A second test races two connectors on A and an independent unit B. Both tests install the runtime migrations. The separate HTTP suite uses the application repository and a loopback-only database port.
+The [PostGIS rehearsal](../tests/postgis/rehearse.py) is separate from normal pytest discovery. It checks rollback after an injected import failure, compares a populated v7 SQLite source and backup, and verifies the original quote, midnight boundary, visit history, active hold and queued alerts. A second case races connectors on shared and independent units. A third ensures old evidence cannot return through import. The HTTP suite below uses a loopback-only database port.
 
 ### Phase 3 HTTP and browser regression
 
@@ -97,7 +99,7 @@ Check the test client's HTTP logs, browser storage and request URLs for a fictio
 
 ### YAANIQ-305–309 · Live checks
 
-Run [SQLite API cases](../tests/integration/test_discovery_api.py) with the standard integration suite. Both browser configurations check a radius search, a failed request and recovery. The PostgreSQL command above also covers ownership, reservation conflicts, visibility boundaries, no-store headers and revocation. Add `-s` to see the spatial query plan type, timing and row count for the generated sample. See the [Phase 3 evidence and limits](PHASE_3_COMPLETION_REPORT.md).
+Run [SQLite API cases](../tests/integration/test_discovery_api.py) with the standard integration suite. Both browser configurations check a radius search, a failed request and recovery. The PostgreSQL command above also covers ownership, reservation conflicts, visibility boundaries, no-store headers and revocation. Add `-s` to see the spatial query plan type, timing and row count for the generated sample.
 
 ## Phase 4 report checks
 
@@ -107,7 +109,18 @@ Run the [contract](../tests/unit/test_phase4_contract.py), [API and database che
 python3 -B -m pytest tests/unit/test_phase4_contract.py tests/integration/test_moderation.py tests/integration/test_visits.py tests/integration/test_reviews.py tests/browser/test_reports.py tests/browser/test_listing_review.py -q -p no:cacheprovider
 ```
 
-Use the [PostGIS instructions](#phase-3-http-and-browser-regression) to repeat report handling in the trial. The Phase 4 suite covers dismissal, suspension, correction, restoration, revocation and delivery retries. The recovery rehearsal suspends a listing during an active visit, completes the visit and verifies the hold and pending deliveries after import. The browser walkthrough checks cards, pins, host corrections and inbox polling. The [review API tests](../tests/integration/test_reviews.py) cover conflicts, concurrent decisions, expiry, withdrawal and restoration. The [browser test](../tests/browser/test_listing_review.py) uses separate host, support, reviewer and public profiles. See the [Phase 4 verification record](PHASE_4_COMPLETION_REPORT.md).
+Repeat these checks in the [PostGIS regression](#phase-3-http-and-browser-regression). Review the [staff permissions](API_CONTRACTS.md#people-and-permissions) and [hold rules](API_CONTRACTS.md#holds-and-corrections--yaaniq-405-and-yaaniq-406) before changing either workflow.
+
+### Moderation and review checks
+
+| T12 check | Local evidence |
+| --- | --- |
+| T12.1 Access | [Case permissions](../tests/integration/test_moderation.py) and [review permissions](../tests/integration/test_reviews.py) exercise unauthorized, revoked, unassigned and conflicted access. Support cannot read the selections. Revocation returns outstanding assignments to the queue. |
+| T12.2 Report lifecycle | [Contract fixtures](../tests/unit/test_phase4_contract.py), [visit reports](../tests/integration/test_visits.py) and [browser journeys](../tests/browser/test_reports.py) cover receipts, retries, linked cases, participant alerts and resolution. |
+| T12.3 Moderation | [Hold tests](../tests/integration/test_moderation.py) exercise simultaneous suspension, reservation and acceptance, stale revisions, multiple holds, archive and owner pause. Browser checks follow the listing through disappearance and restoration on cards and pins. |
+| T12.4 Audit and delivery | [Failure injection](../tests/integration/test_moderation.py) checks protected history, transaction rollback and failure after inbox insertion before commit. Requeue and competing workers deliver one outcome. The test simulates a failure with an exception. |
+| T12.5 Evidence | [Four-profile browser test](../tests/browser/test_listing_review.py) covers changes requested, resubmission, approval and withdrawal. [API tests](../tests/integration/test_reviews.py) cover concurrent decisions, connector changes, expiry, holds and recovery. |
+| T12.6 Regression | Compare the [discovery timings](#discovery-measurements) and [regression results](#verification-history). Verify hosted CI for the candidate. |
 
 ## Phase 5 rehearsal
 
@@ -118,18 +131,70 @@ Run the [recovery and monitoring checks](../tests/integration/test_pilot.py) and
 .venv/bin/python -B -m backend.app.pilot
 ```
 
-The normal workflow discovers these tests. Check the [T13 scope](PHASE_5_IMPLEMENTATION_PLAN.md#t13-acceptance-checks) and [decision](PHASE_5_DECISION.md) before a release.
+The normal workflow discovers these tests. Use the [pilot guide](PILOT.md) to interpret the results.
 
-## Phases 3–5 — Planned release checks
+### T13 acceptance checks
+
+- **Isolation** — Generate disposable data independently of the working demo. Exercise HTTPS, separate sessions, cross-origin denial, a failing readiness probe and aggregate errors. No deployment credentials belong in the repository.
+- **Participant journey** — Use separate host, driver and staff sessions. Confirm the intended owner can respond to the report and that a hold blocks new bookings. Capture structured feedback during a walkthrough without personal details.
+- **Recovery** — Quiesce writers, validate a backup, introduce a controlled divergence, restore to a new path and reopen with the marketplace. Compare booking snapshots, history, inbox, pending deliveries and holds. Require new sessions, grants and evidence after recovery. Keep the source intact. Stop if any unexpected difference remains.
+- **Decision** — Compare the evidence with the [pilot checklist](PILOT.md#evidence-and-owners). Record baseline figures separately from pilot targets. Document missing evidence, named owners and review decisions. Confirm hosted CI for the candidate before any shared release.
+
+## Phases 3–5 — Release checks
 
 | ID | Phase | Covers | Expected result |
 | --- | --- | --- | --- |
 | T09 | 3 | R09 | Compare compatible map and list results. Simulate provider failure. Preserve the list and avoid invented distance or availability. |
 | T10 | 3 | R09 | Inspect public results and logs for precise home locations. Unrelated users cannot retrieve private entrance details. Revoke access after cancellation. |
 | T11 | 3 | R10 | Replay T04 on PostgreSQL using separate connections and connectors sharing a unit. Independent units can overlap. Check midnight conversion and quote preservation. |
-| T12 | 4 | R11 | [Phase 4 acceptance checks](PHASE_4_IMPLEMENTATION_PLAN.md#t12-acceptance-and-release-checks) cover access, report resolution, suspension, audit history, alert retries and evidence deletion. |
+| T12 | 4 | R11 | [Phase 4 acceptance checks](#moderation-and-review-checks) cover access, report resolution, suspension, audit history, alert retries and evidence deletion. |
 | T13 | 5 | R12 | Restore a snapshot, compare records, exercise rollback and record the decision with both reviewers. |
 
 ## Release evidence
 
 Record commit, environment, fixtures, steps, expected outcome, observed outcome and reviewer. Treat unauthorized disclosure, double confirmation, duplicate visits and misleading payment claims as release blockers. A passing API test cannot substitute for a browser walkthrough.
+
+## Verification history
+
+These are historical results for fictional data. Suites overlap and their scope changed between phases. Use the [current commands](#reproduce-the-checks) to verify a new revision. Earlier plans and full reports remain in Git history at `1c8041b`.
+
+| Phase | Local result | What the checks established |
+| --- | --- | --- |
+| 1 · 17 Dec 2026 | 42 marketplace tests passed on a clean Windows setup. | Session expiry, simultaneous approvals, quote protection, logout after failed refresh and database preservation. |
+| 2 · 23 Dec 2026 | 65 backend and 11 Chrome tests passed. | One concurrent start succeeded. After a lost completion response both participants saw the original ₹120 estimate despite a later price change. |
+| 3 · 24 Dec 2026 | 119 SQLite and browser passes with one skip. The full PostGIS run passed 66 checks. A remaining journey passed three isolated reruns after a test fix. | Matching cards and pins, tile and extract outages, all 56 ordered demo area routes, entrance expiry and cross-tab revocation. Two attempts for one instant slot returned one 201 and one 409. |
+| 4 · 25 Dec 2026 | 141 default passes with one PostgreSQL-only skip and 88 passes in the PostGIS run. | Report and evidence permissions, listing holds, alert retries and recovery. Host corrections attach to the hold. The proposed separate **Awaiting host** report state was never added. |
+
+### Phase 5 results
+
+25 December 2026 · Local working tree based on `3a9666f`. See the [fictional metrics](PILOT.md#fictional-baseline) for the outcome definitions.
+
+The [drill](PILOT.md#run-the-recovery-drill) compared the original backup, rejected the candidate missing its hold, reopened a sanitized copy and delivered two pending alerts once. The staging command served a verified local HTTPS connection, omitted request paths and the test query from its captured output, and removed its temporary directory on normal shutdown.
+
+Local verification used Python 3.14, Chrome, SQLite and the disposable PostGIS service. These runs overlap.
+
+| Check | Observed result |
+| --- | --- |
+| Full default suite | 146 passed. The PostgreSQL-only unit editor was skipped. |
+| Latest unit and integration rerun | 95 passed, including an additional [five-account staging exercise](../tests/integration/test_pilot.py) and a check for exhausted alert delivery. |
+| PostGIS migration, API, moderation, review and browser run | 89 passed. The unit editor ran here. The dedicated HTTPS test uses its own disposable SQLite server in both browser configurations. |
+| [HTTPS browser test](../tests/browser/test_staging.py) | Passed at 360 and 1280 pixels after adding explicit feedback labels. Checked keyboard use, focus return, registration, cookie attributes and local-only requests. |
+| Static checks | Ruff lint and formatting, browser JavaScript syntax, documentation links and whitespace passed. |
+
+The test client emitted a Starlette warning about its HTTPX dependency. The readiness failure and recovery checks use injected faults. No external alert provider, live traffic switch, remote backup or hosted deployment was exercised.
+
+### Discovery measurements
+
+The [load test](#discovery-load-test) ran against PostgreSQL 17 and PostGIS 3.5. These figures measure complete loopback responses. The earlier 66.8 ms measurement at 5,000 stations covered only the spatial candidate query.
+
+| Added stations | Matches | Phase 3 median / p95 | Phase 4 median / p95 | Phase 4 max | Requests/s |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5,000 | 564 | 303 / 335 ms | 232.6 / 249.4 ms | 262.2 ms | 16.68 |
+| 10,000 | 1,126 | 382 / 459 ms | 276.9 / 301.5 ms | 301.7 ms | 14.11 |
+| 50,000 | 5,626 | 925 / 1,110 ms | 540.6 / 731.5 ms | 759.1 ms | 6.47 |
+
+The initial Phase 4 run at 50,000 stations measured 1,109 ms median and 1,259.1 ms p95. The repeat run above used FastAPI's typed response serialization and restricted PostgreSQL review lookups to candidate stations. Match counts stayed the same. The synthetic stations have no reviews. These small local samples cannot isolate the effect of each change or predict performance with a populated review queue.
+
+### Hosted workflow
+
+The Phase 3 record lists [Marketplace CI run 51510129140](https://github.com/ramgaekwad/YAANIQ/actions/runs/51510129140) as passing for `75d77c8` after the [entrance timer test](../tests/browser/test_location_privacy.py) was changed to use a controlled clock. The earlier [run 51507689271](https://github.com/ramgaekwad/YAANIQ/actions/runs/51507689271) timed out on that test. The Phase 4 recheck returned HTTP 404. Hosted verification for the Phase 5 candidate and both contributor reviews remain unconfirmed. See the [release checklist](PILOT.md#remaining-release-checks).

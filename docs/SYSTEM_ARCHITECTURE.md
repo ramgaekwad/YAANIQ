@@ -31,7 +31,7 @@ Keep a single FastAPI deployment. Separate booking transitions, clock checks and
 
 ## Phase 3 — Geospatial search
 
-Adopt PostgreSQL and PostGIS with versioned migrations. Model stations, independently reservable units and compatible connectors. Filter on compatibility, location, opening windows and occupancy before requesting routes. Keep exact home coordinates in restricted responses. Use a list fallback during map outages.
+SQLite remains the default. The [PostgreSQL and PostGIS trial](DATABASE_DESIGN.md#phase-3-assessment--yaaniq-301-and-302) models stations with independently reservable units and compatible connectors. Discovery filters by compatibility, location, opening windows and occupancy. Public pins use neighbourhood points. The trial only supports fictional entrance labels. The list stays usable during map outages.
 
 [Explore](../web/map.js) uses locally hosted MapLibre GL JS 5.24.2 with OpenFreeMap Positron. Map requests are restricted to `https://tiles.openfreemap.org` and omit credentials. The page restricts network connections and images with a content security policy. Keep the visible credits for OpenFreeMap, OpenMapTiles and OpenStreetMap. The [public service](https://openfreemap.org/) has no uptime guarantee.
 
@@ -57,4 +57,4 @@ The [listing review routes](../backend/app/api/reviews.py) bind review status to
 
 The opt-in [staging process](../backend/app/staging.py) serves only HTTPS on IPv4 loopback. Every launch creates a new private SQLite directory and a process-local visit key. The [staging controls](../backend/app/core/staging.py) check origin, suppress remote map connections, restrict device features and expose aggregate readiness. The browser offers an illustrated map and temporary participant feedback. Normal demo and PostGIS startup remain separate.
 
-The [recovery exercise](../backend/app/pilot.py) runs independently with a fixed clock, deliberate delivery pause and five fictional accounts. It compares a restored snapshot before permitting the isolated client checks. See the [runbook](PHASE_5_RUNBOOK.md) and [defer decision](PHASE_5_DECISION.md).
+The [recovery exercise](../backend/app/pilot.py) runs independently with a fixed clock, deliberate delivery pause and five fictional accounts. It compares a restored snapshot before permitting the isolated client checks. See the [pilot decision and operating guide](PILOT.md).

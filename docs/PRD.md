@@ -6,7 +6,7 @@
 
 YAANIQ helps EV drivers find a compatible charger and reserve time with a nearby host. Hosts can publish spare charging hours, review requests and control access. The first product is a desktop-first browser marketplace. Roadside assistance is a future product direction.
 
-**Current milestone.** Drivers and hosts can discover fictional Pune chargers, reserve time, verify arrival and complete a simulated visit in separate browser profiles. The [Phase 3 report](PHASE_3_COMPLETION_REPORT.md) records local results and outstanding release reviews. No real charger is controlled.
+**Current milestone.** Drivers and hosts can reserve fictional Pune chargers, check in and complete a simulated visit in separate browser profiles. Staff can handle reports and review fictional listings. The [pilot decision](PILOT.md) records why real invitations remain deferred.
 
 [Requirements](#acceptance-criteria) · [Visit workflow](#6-phase-2-visit-implementation) · [Roadmap](#7-roadmap-and-release-acceptance) · [Verification](#8-verification-record)
 
@@ -43,7 +43,7 @@ Drivers need a compatible connector, a usable time window and a cost estimate be
 
 The current demo uses IST, whole-hour starts and one to four hours per booking. The allowed calendar runs from today through seven days ahead, inclusive. Today's start must be later than the current hour. A slot must fit within opening hours on one day. Intervals may touch after applying the 0, 15 or 30 minute turnaround buffer, including across midnight.
 
-R01–R05 cover the local marketplace. R06–R08 have API and browser coverage. R09–R10 are in local testing, with independent charging units in the optional PostgreSQL trial. R11 has local coverage for reports, staff review, listing holds, corrections, fictional host evidence and in-app alerts. R12 has a [local rehearsal and defer decision](PHASE_5_DECISION.md). Actual sites, support coverage and joint approval remain outstanding. The [test plan](TESTING_STRATEGY.md) uses these same IDs.
+R01–R05 cover the local marketplace. R06–R08 have API and browser coverage. R09–R10 are in local testing, with independent charging units in the optional PostgreSQL trial. R11 has local coverage for reports, staff review, listing holds, corrections, fictional host evidence and in-app alerts. R12 has a [local rehearsal and defer decision](PILOT.md). Actual sites, support coverage and joint approval remain outstanding. The [test plan](TESTING_STRATEGY.md) uses these same IDs.
 
 ## 2. Desktop experience and pricing
 
@@ -140,7 +140,7 @@ The [booking lifecycle](API_CONTRACTS.md#booking-lifecycle) defines allowed tran
 
 ## 7. Roadmap and release acceptance
 
-The [Phase 3 plan](PHASE_3_IMPLEMENTATION_PLAN.md) covers R09 and R10. The [Phase 4 implementation plan](PHASE_4_IMPLEMENTATION_PLAN.md) documents the report, moderation and host review workflows for R11. The [Phase 5 plan](PHASE_5_IMPLEMENTATION_PLAN.md) covers R12 and [recovery exercises](PHASE_5_RUNBOOK.md).
+See the [architecture](SYSTEM_ARCHITECTURE.md), [test coverage](TESTING_STRATEGY.md) and [operating guide](PILOT.md) for implementation and release evidence.
 
 | **Phase** | **Delivery focus** | **Exit gate** |
 | --- | --- | --- |
@@ -152,11 +152,26 @@ The [Phase 3 plan](PHASE_3_IMPLEMENTATION_PLAN.md) covers R09 and R10. The [Phas
 
 ### Verification and ownership
 
-- Backend/data owner covers booking rules, concurrency, migrations and API tests. Frontend/UX owner covers visit screens, keyboard access, status copy and browser tests. The two tracks review the cross-account demo together.
+A and B are proposed roles. Agree on names and capacity together. Each contributor reviews the other's changes.
 
-- Use pytest for rules and integration with a disposable database. Verify booking conflicts, adjacent intervals, ownership, cancellation, stale requests and quote preservation. Add end-to-end coverage across two browser profiles before a release claim.
+| Phase | A — backend and data | B — interface and user flows | Joint checkpoint |
+| --- | --- | --- | --- |
+| 1 · Local demo | Reproduce reservations and conflicts in isolated tests | Walk through two browser profiles and narrow screens | Document gaps and agree on lifecycle |
+| 2 · Simulated visits | YAANIQ-202 expiry and YAANIQ-204 session transactions | YAANIQ-203 timing, check-in and summary screens | YAANIQ-201 rules and YAANIQ-205 end-to-end walkthrough |
+| 3 · Real maps | Schema migration, spatial queries and unit locks | Map display, connector filters, location privacy and list fallback | Validate the same stations and schedules on both surfaces |
+| 4 · Trust | Role controls, moderation history and notification delivery | Host review, reports and support views | Trace one report to resolution |
+| 5 · Pilot | Deployment, backups, monitoring and rollback | Browser checks, participant guidance and feedback | Record pilot go or defer decision |
 
-- Record approval for the actual deployment separately from local verification. Use separate test data, restricted access to private records, recovery from backup and monitored error handling before inviting actual drivers or hosts.
+#### Shared scope
+
+The driver and host arrange payment themselves outside YAANIQ. A maintains the price estimate and booking state. B labels prices as estimates and visit records as session summaries. Neither contributor builds payment collection, verification or reconciliation. Battery research remains separate.
+
+#### Working agreement
+
+1. Choose a task from the [requirements](#acceptance-criteria), link the requirement and list its acceptance tests. Agree on any [API changes](API_CONTRACTS.md) before developing both sides.
+2. Work on short branches. Keep real addresses, user databases and credentials out of version control.
+3. In each pull request, show the successful path, one failure path and the test output. Include rollback steps for schema changes.
+4. Review together weekly. Demonstrate the feature from a clean test database and update the phase status only after the exit check passes.
 
 ### Decisions to record
 
@@ -164,4 +179,4 @@ Pilot city and initial EV segment. Whether to adopt the proposed React stack. Wh
 
 ## 8. Verification record
 
-See the [Phase 2 completion report](PHASE_2_COMPLETION_REPORT.md) for the visit baseline and the [Phase 3 verification report](PHASE_3_COMPLETION_REPORT.md) for discovery, database and recovery results. See the [Phase 4 report](PHASE_4_COMPLETION_REPORT.md) for local trust and operations results. Follow the [testing strategy](TESTING_STRATEGY.md) for subsequent releases.
+Use the [test strategy](TESTING_STRATEGY.md) for reproduction steps and [verification history](TESTING_STRATEGY.md#verification-history) for results. The [pilot guide](PILOT.md) tracks outstanding approvals, the risk register and recovery procedures.

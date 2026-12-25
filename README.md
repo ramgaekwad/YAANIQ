@@ -2,11 +2,7 @@
 
 YAANIQ helps drivers find EV chargers in Pune, compare estimated prices and reserve a time with a host. Hosts manage listings, schedules and booking requests. The demo starts with **eight fictional listings** on a real street map. Use fictional accounts and locations throughout.
 
-**Phase 5 is in local rehearsal. Real invitations are deferred.** Start with the [implementation plan](docs/PHASE_5_IMPLEMENTATION_PLAN.md), [operating guide](docs/PHASE_5_RUNBOOK.md) and [decision record](docs/PHASE_5_DECISION.md).
-
-Try the [report queue](#try-the-phase-4-report-queue) and [fictional listing review](#try-a-fictional-listing-review). The [Phase 4 report](docs/PHASE_4_COMPLETION_REPORT.md) records the tests and remaining release checks.
-
-[Phase 3 Marketplace CI passed on `75d77c8`](https://github.com/ramgaekwad/YAANIQ/actions/runs/51510129140). The [Phase 3 report](docs/PHASE_3_COMPLETION_REPORT.md) covers database recovery, discovery performance and the reviews still needed before a pilot.
+**Real invitations are deferred.** See the [pilot decision and operating guide](docs/PILOT.md) for the local rehearsal, recovery steps and remaining approvals. Try the [report queue](#try-the-phase-4-report-queue) and [fictional listing review](#try-a-fictional-listing-review) in the regular demo.
 
 | Choose a mode | What you can try | Data |
 | --- | --- | --- |
@@ -59,7 +55,7 @@ After installing the marketplace dependencies, run the following from the reposi
 
 The drill creates five fictional accounts, exercises an attended booking, rejects a competing request, suspends a listing and restores an isolated backup. Expect a JSON summary with `recovery` set to `passed` and `decision` set to `defer`. It leaves your existing demo untouched.
 
-For the interactive [HTTPS rehearsal](docs/PHASE_5_RUNBOOK.md#try-the-browser-rehearsal), use a local development certificate and select **Test guide** in the header. The rehearsal uses an illustrated map, disables device location and discards its records on normal shutdown. The regular demo keeps the street map and its existing settings.
+For the interactive [HTTPS rehearsal](docs/PILOT.md#try-the-browser-rehearsal), use a local development certificate and select **Test guide** in the header. The rehearsal uses an illustrated map, disables device location and discards its records on normal shutdown. The regular demo keeps the street map and its existing settings.
 
 ## Explore Pune demo chargers
 
@@ -170,7 +166,7 @@ After the Python setup above, start Docker Desktop or Docker Engine with Compose
 )
 ```
 
-Open [the trial](http://127.0.0.1:8011), register a fictional account, publish a station in **Host space** and select **Units**. Add connectors to share a calendar or add a unit for independent bookings. To test fictional entrances, run `export YAANIQ_DEMO_GATES=1` before starting the trial. See the [Phase 3 verification report](docs/PHASE_3_COMPLETION_REPORT.md) for release limits.
+Open [the trial](http://127.0.0.1:8011), register a fictional account, publish a station in **Host space** and select **Units**. Add connectors to share a calendar or add a unit for independent bookings. To test fictional entrances, run `export YAANIQ_DEMO_GATES=1` before starting the trial. See the [release checklist](docs/PILOT.md#remaining-release-checks) for release limits.
 
 ### Location privacy in the trial
 
@@ -204,18 +200,16 @@ python -B -m pytest tests/unit tests/integration tests/test_market.py tests/brow
 
 On a fresh Linux runner use `python -m playwright install --with-deps --only-shell chromium`. To use installed Chrome instead, set `YAANIQ_BROWSER_CHANNEL=chrome`. Each browser test starts a loopback server with temporary SQLite storage. No running demo or existing account is needed. The optional [pre-commit configuration](.pre-commit-config.yaml) runs a subset of the static checks when installed with `pre-commit install` and the environment active.
 
-For PostgreSQL, follow the [migration, recovery and regression instructions](docs/TESTING_STRATEGY.md#phase-3-http-and-browser-regression). The [optional HTTP load test](docs/TESTING_STRATEGY.md#discovery-load-test) checks availability with 5,000, 10,000 and 50,000 generated stations. See [measured response times](docs/PHASE_3_COMPLETION_REPORT.md#full-discovery-request-timings) for the test conditions and results.
+For PostgreSQL, follow the [migration, recovery and regression instructions](docs/TESTING_STRATEGY.md#phase-3-http-and-browser-regression). The [optional HTTP load test](docs/TESTING_STRATEGY.md#discovery-load-test) checks availability with 5,000, 10,000 and 50,000 generated stations. See [measured response times](docs/TESTING_STRATEGY.md#discovery-measurements) for the test conditions and results.
 
 ## Documentation
 
 | Goal | Read first | Then use |
 | --- | --- | --- |
 | Understand the driver and host experience | [Product requirements](docs/PRD.md) | [Acceptance criteria](docs/PRD.md#acceptance-criteria) |
-| Review the pilot decision | [Phase 5 readiness](docs/PHASE_5_DECISION.md) | [Team responsibilities](docs/TEAM_RESPONSIBILITIES.md) |
-| Review Phase 4 results | [Phase 4 verification](docs/PHASE_4_COMPLETION_REPORT.md) | [Acceptance checks](docs/PHASE_4_IMPLEMENTATION_PLAN.md#t12-acceptance-and-release-checks) |
-| Review Phase 3 work | [Phase 3 implementation plan](docs/PHASE_3_IMPLEMENTATION_PLAN.md) | [Remaining release checks](docs/PHASE_3_COMPLETION_REPORT.md#remaining-release-work) |
-| Change the application | [Architecture](docs/SYSTEM_ARCHITECTURE.md) | [API contracts](docs/API_CONTRACTS.md) and [database design](docs/DATABASE_DESIGN.md) |
-| Verify a release | [Test plan](docs/TESTING_STRATEGY.md) | [Risk register](docs/RISK_REGISTER.md) |
+| Understand the application | [Architecture](docs/SYSTEM_ARCHITECTURE.md) | [API contracts](docs/API_CONTRACTS.md) and [database design](docs/DATABASE_DESIGN.md) |
+| Test the marketplace | [Test strategy](docs/TESTING_STRATEGY.md) | [Results and benchmarks](docs/TESTING_STRATEGY.md#verification-history) |
+| Prepare a pilot | [Decision and operating guide](docs/PILOT.md) | [Risk register](docs/PILOT.md#risk-register) and [team responsibilities](docs/PRD.md#verification-and-ownership) |
 | Revisit the separate battery project | [ML audit and setup](ml_project/docs/ML_AUDIT.md) | [Battery API example](ml_project/docs/API_CONTRACTS.md) |
 
 ## Project files
