@@ -205,6 +205,17 @@ def test_reports_and_concurrent_start(visit):
         assert post(c, actor, "report", report).json() == a.json()
     assert "complete" in view(c, h)["allowed_actions"]
     assert len(c.get(BASE + "history", headers=h).json()["items"]) == 3
+    with closing(sqlite3.connect(path)) as db:
+        assert (
+            db.execute("""SELECT COUNT(*) FROM report_cases c
+           JOIN booking_events e ON e.id=c.source_event
+           JOIN notifications n ON n.event_id=e.id
+           WHERE c.reporter=e.user_id AND c.category=e.kind""").fetchone()[0]
+            == 3
+        )
+    for actor, count in ((d, 2), (h, 1)):
+        cards = c.get("/api/market", headers=actor).json()["bookings"]
+        assert len(next(b for b in cards if b["id"] == 1)["reports"]) == count
 
 
 def test_missing_keys_and_exact_end(visit, monkeypatch):
@@ -295,3 +306,32 @@ def test_unattended_seed(visit):
     now[0] = START
     assert not view(c, x, key)["eligible"]
     assert post(c, x, "code", booking=key).json()["code"] == "visit_unavailable"
+
+
+def test_failed_case_audit_rolls_back_visit_report(visit):
+    c, _, driver, _, _, path = visit
+    body = {"kind": "host_absent"}
+    key = str(uuid4())
+    with closing(sqlite3.connect(path)) as db:
+
+        def counts():
+            return tuple(
+                db.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+                for table in (
+                    "booking_events",
+                    "report_cases",
+                    "moderation_events",
+                    "notifications",
+                    "visit_receipts",
+                )
+            )
+
+        before = counts()
+        db.execute("""CREATE TRIGGER fail_audit BEFORE INSERT ON moderation_events
+            BEGIN SELECT RAISE(ABORT, 'test audit failure'); END""")
+        failed = post(c, driver, "report", body, key)
+        assert failed.status_code == 500
+        assert counts() == before
+        db.execute("DROP TRIGGER fail_audit")
+        assert post(c, driver, "report", body, key).status_code == 200
+        assert counts() == tuple(n + 1 for n in before)

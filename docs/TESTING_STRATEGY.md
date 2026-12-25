@@ -55,7 +55,7 @@ python3 -m pip install -r backend/postgres-requirements.txt
   trap 'compose_trial down' EXIT
   endpoint=$(compose_trial port db 5432)
   export YAANIQ_TEST_PORT="${endpoint##*:}"
-  python3 -B -m pytest tests/postgis/rehearse.py tests/postgis/http_lifecycle.py tests/browser -q -p no:cacheprovider
+  python3 -B -m pytest tests/postgis/rehearse.py tests/postgis/http_lifecycle.py tests/integration/test_moderation.py tests/integration/test_reviews.py tests/browser -q -p no:cacheprovider
 )
 ```
 
@@ -99,6 +99,16 @@ Check the test client's HTTP logs, browser storage and request URLs for a fictio
 
 Run [SQLite API cases](../tests/integration/test_discovery_api.py) with the standard integration suite. Both browser configurations check a radius search, a failed request and recovery. The PostgreSQL command above also covers ownership, reservation conflicts, visibility boundaries, no-store headers and revocation. Add `-s` to see the spatial query plan type, timing and row count for the generated sample. See the [Phase 3 evidence and limits](PHASE_3_COMPLETION_REPORT.md).
 
+## Phase 4 report checks
+
+Run the [contract](../tests/unit/test_phase4_contract.py), [API and database checks](../tests/integration/test_moderation.py), [visit reports](../tests/integration/test_visits.py) and [report and correction walkthroughs](../tests/browser/test_reports.py) with the standard test dependencies.
+
+```sh
+python3 -B -m pytest tests/unit/test_phase4_contract.py tests/integration/test_moderation.py tests/integration/test_visits.py tests/integration/test_reviews.py tests/browser/test_reports.py tests/browser/test_listing_review.py -q -p no:cacheprovider
+```
+
+Use the [PostGIS instructions](#phase-3-http-and-browser-regression) to repeat report handling in the trial. The Phase 4 suite covers dismissal, suspension, correction, restoration, revocation and delivery retries. The recovery rehearsal suspends a listing during an active visit, completes the visit and verifies the hold and pending deliveries after import. The browser walkthrough checks cards, pins, host corrections and inbox polling. The [review API tests](../tests/integration/test_reviews.py) cover conflicts, concurrent decisions, expiry, withdrawal and restoration. The [browser test](../tests/browser/test_listing_review.py) uses separate host, support, reviewer and public profiles. See the [Phase 4 verification record](PHASE_4_COMPLETION_REPORT.md).
+
 ## Phases 3–5 — Planned release checks
 
 | ID | Phase | Covers | Expected result |
@@ -106,7 +116,7 @@ Run [SQLite API cases](../tests/integration/test_discovery_api.py) with the stan
 | T09 | 3 | R09 | Compare compatible map and list results. Simulate provider failure. Preserve the list and avoid invented distance or availability. |
 | T10 | 3 | R09 | Inspect public results and logs for precise home locations. Unrelated users cannot retrieve private entrance details. Revoke access after cancellation. |
 | T11 | 3 | R10 | Replay T04 on PostgreSQL using separate connections and connectors sharing a unit. Independent units can overlap. Check midnight conversion and quote preservation. |
-| T12 | 4 | R11 | Verify role restrictions and audit history. Suspend a reported listing and deduplicate notification retries. |
+| T12 | 4 | R11 | [Phase 4 acceptance checks](PHASE_4_IMPLEMENTATION_PLAN.md#t12-acceptance-and-release-checks) cover access, report resolution, suspension, audit history, alert retries and evidence deletion. |
 | T13 | 5 | R12 | Restore a snapshot, compare records, exercise rollback and record the decision with both reviewers. |
 
 ## Release evidence

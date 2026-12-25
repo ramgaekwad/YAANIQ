@@ -213,3 +213,19 @@ dialog:has(#directions[open]) .hero {display:none}
 .leg-controls {display:flex;gap:6px;margin:8px 0}
 .next-leg {flex:1;background:var(--ink);color:white}
 .leg-info:not(:empty) {margin:10px 0;font-weight:600}
+
+/* Reports stay with the reservation that the participant selected. */
+.dash .report-status {border-left:3px solid var(--teal);padding-left:12px;margin:12px 0}
+.report-status small, #cases small {display:block;overflow-wrap:anywhere}
+#cases article > div {min-width:0}
+#cases article strong {display:block;margin:6px 0}
+#case-detail ol {padding-left:20px;line-height:1.8}
+.hold {background:#fff5df;color:#633d0c;border-left:3px solid #b1751b;border-radius:7px;
+  padding:12px 14px;margin:10px 0;line-height:1.5;max-width:36rem}
+.hold p {color:inherit;margin:4px 0 8px}
+.hold button {background:white;color:#633d0c;border:1px solid #cba76d}
+.review-badge,.review-state {display:inline-block;border-radius:6px;font-weight:650;
+  background:#dcf4e6;color:#11523e;font-size:12px;line-height:1.4;padding:4px 8px;margin:4px 0}
+#review-view .review-state {display:block;width:fit-content}
+#review-queue strong {display:block;margin:6px 0}
+#review-view .summary {overflow-wrap:anywhere}

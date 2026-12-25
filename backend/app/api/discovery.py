@@ -2,13 +2,13 @@
 
 from datetime import date
 from math import asin, cos, radians, sin, sqrt
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from ..core.config import AREAS, DEMO_POINTS
-from ..repo import lifecycle
+from ..repo import lifecycle, reviews
 from ..services.location_privacy import public_title
 from ..services.booking_rules import quote, valid_window
 
@@ -51,6 +51,9 @@ def candidates(db, f):
     if f.radius_km is not None:
         centre = DEMO_POINTS[f.area] if f.area is not None else (f.lat, f.lon)
     conditions = ["enabled=1", "archived=0", "price<=?"]
+    conditions.append(
+        "NOT EXISTS (SELECT 1 FROM listing_holds h WHERE h.station=s.id AND h.released_at IS NULL)"
+    )
     args = [f.max_price]
     measure, measure_args = "NULL", []
     if centre and hasattr(db, "inventory"):
@@ -106,9 +109,10 @@ def search(db, now, f):
             )
         valid_window(now, day, start, f.hours, 0, 24)
     sites = list(candidates(db, f))
+    ids = [site["id"] for site, _, _ in sites]
+    reviewed = reviews.badges(db, now, ids) if sites else set()
     inventories = None
     if sites and hasattr(db, "inventory"):
-        ids = [site["id"] for site, _, _ in sites]
         inventories = db.inventories(ids)
         if day:
             occupied = db.discovery_occupancy(ids, now)
@@ -158,6 +162,7 @@ def search(db, now, f):
             items.append(
                 dict(
                     station=s["id"],
+                    reviewed=s["id"] in reviewed,
                     unit_id=u["unit_id"],
                     title=public_title(s["title"]),
                     area=s["area"],
@@ -182,7 +187,10 @@ def routes(repo, clock):
     router = APIRouter()
 
     @router.get("/api/discovery")
-    def discover(filters: Annotated[Filters, Query()], response: Response):
+    # Use FastAPI's typed response serializer for large availability snapshots.
+    def discover(
+        filters: Annotated[Filters, Query()], response: Response
+    ) -> dict[str, Any]:
         response.headers["Cache-Control"] = "no-store"
         with repo.discovery_snapshot(clock) as (db, now):
             return search(db, now, filters)

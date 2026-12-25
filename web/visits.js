@@ -41,7 +41,8 @@ function visitCard(b) {
     <span class="tag">${esc(b.status)}</span> <small>#${b.id} · ${esc(b.plug || '')} ${b.kw || ''} kW</small>
     <strong>${esc(b.title)}</strong>${b.unit_id ? `<small>Unit ${esc(b.unit_id.slice(-6))} · Connector ${esc(b.connector_id.slice(-6))}</small>` : ''}
     <p>${b.day} · ${hour(b.start)} – ${hour(b.end)} IST · Estimated cost ₹${b.amount}</p>
-    ${note ? `<p>${note}</p>` : ''}</div><div class="actions">${buttons}</div></article>`
+    ${note ? `<p>${note}</p>` : ''}${reportSummary(b)}</div><div class="actions">${buttons}
+    ${b.hosting ? '' : `<button type="button" data-report="${b.id}">Report listing</button>`}</div></article>`
 }
 
 function updateTimers() {

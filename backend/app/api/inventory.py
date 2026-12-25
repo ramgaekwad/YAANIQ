@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
+from ..repo.moderation import revise
 from ..services.booking_rules import slot_instants
 from .visits import PrivateRoute
 
@@ -152,6 +153,7 @@ def routes(repo, clock, authenticate):
         with repo.connect_with_expiry(clock, station=key) as (db, now):
             owner(db, now, request, key)
             save_layout(db, key, data.units)
+            revise(db, key, now)
             return {"units": db.inventory(key)}
 
     @router.put("/api/stations/{key}/arrival-details")

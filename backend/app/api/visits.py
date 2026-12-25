@@ -14,6 +14,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel, ConfigDict, Field
 
 from ..repo import lifecycle
+from ..repo.moderation import open_case
 from ..repo.migrations import micros
 from ..services.arrivals import Arrivals, mac, utc
 from ..services.booking_rules import slot_instants
@@ -244,6 +245,7 @@ class Visit:
             return dict(event_id=prior[0], kind=kind, recorded_at=utc(prior[1]))
         self.guard(kind)
         event = self.event(kind, f"{kind}:{self.uid}")
+        open_case(self.db, self.now, self.uid, self.key, kind, event)
         if kind == "interruption":
             self.db.execute(
                 "INSERT INTO session_history(session_id,booking_id,event_id) VALUES(?,?,?)",

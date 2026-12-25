@@ -11,7 +11,10 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from backend.app.repo.postgres.import_v4 import read_snapshot, import_script
-from backend.market import create_market, IST
+from backend.market import IST
+from backend.app.factory import create_market_app
+from backend.app.repo.market_repo import MarketRepo
+from backend.app.repo.moderation import provision
 
 COMPOSE = Path(__file__).with_name("compose.yaml")
 
@@ -49,7 +52,10 @@ def sql(statement, *, fail=False):
 
 def populate(path):
     now = datetime(2026, 12, 24, 9, microsecond=250000, tzinfo=IST)
-    with TestClient(create_market(path, lambda: now)) as client:
+    repo = MarketRepo(path)
+    with TestClient(
+        create_market_app(repo=repo, clock=lambda: now, delivery_worker=False)
+    ) as client:
 
         def send(route, **body):
             response = client.post(
@@ -90,9 +96,32 @@ def populate(path):
         ).raise_for_status()
         now = now.replace(hour=10)
         client.cookies.set("yaaniq_session", driver)
+        report = send("bookings/1/listing-reports", category="wrong_connector")
         arrival = send("bookings/1/code")
         client.cookies.set("yaaniq_session", host)
         send("bookings/1/start", version=arrival["version"], code=arrival["code"])
+        client.cookies.clear()
+        send("account/register", name="reviewer", password="fictional")
+        reviewer = client.cookies["yaaniq_session"]
+        client.cookies.clear()
+        send("account/register", name="support", password="fictional")
+        with repo.connect(write=True) as db:
+            provision(db, now, "support", "support", True)
+            reviewer_id = provision(db, now, "reviewer", "reviewer", True)
+        case = f"operations/cases/{report['id']}"
+        send(case + "/actions", action="assign", version=1, reviewer=reviewer_id)
+        client.cookies.clear()
+        client.cookies.set("yaaniq_session", reviewer)
+        revision = client.get("/api/" + case).json()["revision"]
+        send(
+            case + "/actions",
+            action="suspend",
+            reason="connector_mismatch",
+            version=2,
+            revision=revision,
+        )
+        client.cookies.clear()
+        client.cookies.set("yaaniq_session", host)
         now = now.replace(hour=11)
         send("bookings/1/complete")
 
@@ -109,6 +138,11 @@ def test_import_and_restore(tmp_path, monkeypatch):
         db.backup(saved)
     rows = read_snapshot(source)
     assert rows == read_snapshot(backup)
+    assert (
+        len(rows["listing_holds"]) == 1
+        and rows["listing_holds"][0]["released_at"] is None
+    )
+    assert len(rows["moderation_deliveries"]) == 2
     schema = "trial_" + uuid4().hex
     commands = list(import_script(rows, schema, runtime=True))
     commands.insert(len(commands) // 2, "SELECT 1/0;")
@@ -118,7 +152,7 @@ def test_import_and_restore(tmp_path, monkeypatch):
         target = "trial_" + uuid4().hex
         sql("\n".join(import_script(read_snapshot(path), target, runtime=True)))
         prefix = f"SET search_path TO {target},public; SET TIME ZONE 'Asia/Kolkata';"
-        assert sql(prefix + "SELECT version FROM schema_version") == "4"
+        assert sql(prefix + "SELECT version FROM schema_version") == "7"
         # Compare every imported field, including bytea digests, event links and
         # receipts. Keep individual values out of failure output.
         queries = " UNION ALL ".join(
@@ -218,3 +252,46 @@ def test_unit_calendar_race():
     assert sorted([first, second]) == ["", str(a.unit_id)]
     assert other == str(b.unit_id)
     assert sql(prefix + "SELECT count(*) FROM bookings") == "2"
+
+
+def test_trial_import_removes_old_review_evidence(tmp_path):
+    source = tmp_path / "evidence.db"
+    now = datetime(2026, 12, 25, 9, tzinfo=IST)
+    with TestClient(
+        create_market_app(source, lambda: now, delivery_worker=False)
+    ) as client:
+        client.post(
+            "/api/account/register", json=dict(name="fictional", password="fictional")
+        ).raise_for_status()
+        station = client.post(
+            "/api/stations",
+            json=dict(
+                title="Example House",
+                area=0,
+                plug="Type 2",
+                kw=7.4,
+                price=60,
+                opens=7,
+                closes=22,
+            ),
+        ).json()["id"]
+        client.post(
+            f"/api/stations/{station}/reviews",
+            headers={"Idempotency-Key": str(uuid4())},
+            json=dict(
+                revision=0, permission_record="demo_permission", checklist="type2"
+            ),
+        ).raise_for_status()
+    snapshot = read_snapshot(source)
+    assert not snapshot["review_evidence"]
+    schema = "trial_" + uuid4().hex
+    sql("\n".join(import_script(snapshot, schema, runtime=True)))
+    prefix = f"SET search_path TO {schema},public;"
+    assert sql(prefix + "SELECT count(*) FROM review_evidence") == "0"
+    assert sql(prefix + "SELECT status FROM listing_reviews") == "Invalidated"
+    assert (
+        sql(
+            prefix + "SELECT count(*) FROM review_events WHERE action='restore_cleanup'"
+        )
+        == "1"
+    )

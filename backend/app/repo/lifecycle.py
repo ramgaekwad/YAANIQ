@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import sqlite3
 from fastapi import HTTPException
 from .migrations import micros
+from .moderation import held
 from ..services.location_privacy import public_title
 from ..services.booking_rules import (
     overlaps,
@@ -216,7 +217,9 @@ def transition(
             ):
                 raise HTTPException(409, "Cancellation window closed.")
             kind = "blocked_cancelled"
-    elif not host and not (action == "decline" and kind == "displaced" and uid is None):
+    elif not host and not (
+        action == "decline" and kind in ("displaced", "suspended") and uid is None
+    ):
         raise HTTPException(403, "Access denied.")
     if action in ("accept", "decline") and now >= start:
         raise HTTPException(409, "Approval window closed.")
@@ -224,7 +227,7 @@ def transition(
         station = db.execute(
             "SELECT * FROM stations WHERE id=?", (b["station"],)
         ).fetchone()
-        if station["archived"] or station["kind"] != "Home":
+        if station["archived"] or station["kind"] != "Home" or held(db, b["station"]):
             raise HTTPException(409, "Listing unavailable.")
         opens, closes, closed, blackout = get_station_day_window(
             db, station, start.date()
@@ -300,6 +303,7 @@ def transition(
     if new not in ("Confirmed", "Declined"):
         recipients.add(b["owner"])
     description = {
+        "suspended": "declined because the listing was suspended",
         "paused": "declined because the host paused the listing",
         "displaced": "declined because another booking was confirmed",
         "accepted": "accepted",

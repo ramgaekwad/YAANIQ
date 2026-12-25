@@ -67,7 +67,7 @@ Booking times use IST and canonical YYYY-MM-DD dates. At the exact start a pendi
 
 Market busy slots include active and reserved post-visit intervals. Stations gain a boolean `unavailable` for an overdue open session. The server enforces turnaround through the later of actual and scheduled end, blocks new confirmations while overdue and alerts affected participants once. A blocked confirmed driver can use the existing cancel path until the obstruction clears or the window ends. Cancellations notify both participants.
 
-See the [state matrix](#booking-lifecycle). The visit API now calls the verified start and host completion transitions. Operator interruption remains internal. No HTTP caller can supply verification, override state or read audit tables. The visit UI and a support login remain separate work.
+See the [state matrix](#booking-lifecycle). The visit API now calls the verified start and host completion transitions. Operator interruption remains internal. No HTTP caller can supply verification, override state or read audit tables. Staff use the existing session with a separate, locally provisioned grant.
 
 ### Booking lifecycle
 
@@ -155,3 +155,44 @@ SQLite keeps its existing implicit single unit and rejects explicit unit selecti
 - The optional demo accepts only `{"entrance":"Demo gate A"}` or the B or C variants on owner `PUT /api/stations/{id}/arrival-details`. Only the assigned driver may read `GET /api/bookings/{id}/arrival-details` during an Active visit or a Confirmed reservation from 15 minutes before start until the exclusive end. Responses disable caching. The response contains `entrance`, `fictional: true` and `display_ms`, capped at 10,000 ms and shortened when the confirmed window is about to end. The client counts network time against that limit.
 - Owner `DELETE /api/stations/{id}/arrival-details` takes no body and returns an empty object. Repeated removal succeeds. A move to another neighbourhood or archival removes the record in the same transaction. The three entrance routes default to disabled. The next driver read after revocation returns 403. Market responses supply only the action when eligible.
 - Station creation and edits reject common address and contact patterns in public titles with 422. Unexpected location fields receive a generic validation response. Recognized unsafe titles in older listings and booking snapshots display as `Demo charger`. Linked alerts also mask matching booking titles. These checks cannot detect every identifying string.
+
+## Phase 4 report contract — YAANIQ-401
+
+Use the [fictional walkthrough](phase4_examples.json) and the [permissions matrix](PHASE_4_IMPLEMENTATION_PLAN.md#people-and-permissions). All operations require an active session. Private responses use no-store. Use the same UUID Idempotency-Key for an identical POST retry. A reused key with different input returns 409. Recheck access before replay.
+
+| Route | Input and scope | Response |
+| --- | --- | --- |
+| POST /api/bookings/{key}/listing-reports | Booking driver only. One category from wrong_connector, inaccurate_hours or misleading_listing. No attachments or comments. | 200 with id, category, status and outcome. A retry or repeated open category returns the same reference. The booking stays unchanged. |
+| GET /api/reports/{id} | Reporter only | 200 with the current receipt. Other accounts receive 404. The same receipt appears under reports on the reporter's private booking card. |
+| GET /api/operations/cases | Support sees open and assigned cases. Reviewers see only their assigned work. Exclude the owner and booking driver in either role. | Oldest first. Only reference, listing ID, category, status, version and creation time. |
+| GET /api/operations/cases/{id} | Same relationship and grant checks as the queue | Case fields, status history and allowed action. An assigned reviewer can inspect the current public listing details. Revoking a reviewer reopens pending reviews and allows support to reassign existing holds without releasing them. |
+| POST /api/operations/cases/{id}/actions | Support assigns an eligible reviewer by account ID. The assigned reviewer can dismiss with insufficient_information or duplicate. Include the displayed version. | Open → In review → Closed. Reject stale versions with 409. A dismissal shows the reporter a public outcome without identifying staff. |
+
+The visit report endpoint and response remain unchanged. Keep one case per visit report event, including older reports on upgrade. Never replay old alerts. The evidence permission is independent of report review.
+
+### Holds and corrections — YAANIQ-405 and YAANIQ-406
+
+Use the [fixture](phase4_examples.json) with the case version and listing revision returned by the server. Reuse the same UUID for an identical retry. The station's owner receives a private `holds` list in `GET /api/market` with each reference, reason, version, revision and edit/submission flags. No reporter identity is included.
+
+| Route | Command | Result |
+| --- | --- | --- |
+| POST /api/operations/cases/{id}/actions | Assigned reviewer sends `suspend`, the supplied `suspend_reason`, `version` and `revision`. | Closes the report with outcome `suspended`. The staff queue shows Suspended until released. All pending requests on that listing are declined. Existing confirmed and active visits keep their terms. |
+| POST /api/stations/{station}/holds/{id}/corrections | Owner sends `submit_correction`, `version` and `revision` after saving an edit. | Acknowledges submission. A newer edit invalidates that revision. The hold remains effective. |
+| POST /api/operations/cases/{id}/actions | Assigned reviewer sends `restore`, `version`, `revision` and reason `corrected` after reviewing a submission or `mistaken_hold` for an erroneous decision. | Releases only this hold. Other holds, archive, owner pause and prior declines remain intact. |
+
+Stale writes return 409. The market, public busy slots, discovery and new booking writes all enforce holds. A dismissal queues a reporter alert. Suspension and release queue separate owner and reporter alerts, deduplicated if the same account fills both roles. The existing visit and booking alerts keep their original event links.
+
+### Fictional host evidence — YAANIQ-407
+
+All routes use the existing HTTP-only session, no-store responses and server-side authorization. Supply a UUID `Idempotency-Key` on writes. Send JSON with the exact fields below. Server validation rejects extra properties and unsupported fixture values. Requests never accept file uploads or free text.
+
+| Route | Access and behavior |
+| --- | --- |
+| GET /api/stations/{id}/reviews | Owner only. Returns the current revision, status and, when applicable, an opaque review ID, version, expiry and correction reason. |
+| POST /api/stations/{id}/reviews | Owner supplies `revision`, `permission_record` (demo_permission or demo_incomplete) and `checklist` (type2, ccs2 or both). Only one live request per listing. A new request after correction receives a new ID. |
+| DELETE /api/reviews/{id}/evidence | Owner withdrawal clears the selection and removes any label. Repeating withdrawal is safe. |
+| GET /api/operations/reviews | Support sees unassigned submissions. Evidence reviewers see their own active assignments. Owners and drivers with a booking for that listing are excluded. |
+| POST /api/operations/reviews/{id}/actions | Support sends action `assign`, reviewer account number `reviewer` and current `version`. The assigned evidence reviewer sends `approve` or `request_changes` with the displayed version. A change request requires reason `check_permission`, `check_connectors` or `check_listing`. |
+| GET /api/operations/reviews/{id}/evidence | Only the assigned evidence reviewer. Returns the fictional selections, installed connector types, match result, version and remaining lifetime. Each successful read creates an audit event. |
+
+Approval requires a prior inspection, a complete permission fixture and exact agreement with the current listing's connector types. Revocation returns pending work to Submitted. Stale versions and conflicting writes return 409. Host alerts contain the listing number and outcome only. Public station and discovery records expose just a boolean `reviewed` for this feature.

@@ -32,10 +32,11 @@ function notify(text) {
 
 const reconnect = $('#reconnect')
 function syncWriteControls() {
-  const selector = '[data-action]:not([data-action="logout"]), [data-archive], [data-visit]:not([data-visit="summary"]):not([data-visit="history"])'
+  const selector = '[data-review], [data-inspect], [data-correct], [data-report], [data-case], [data-action]:not([data-action="logout"]), [data-archive], [data-visit]:not([data-visit="summary"]):not([data-visit="history"])'
   main.querySelectorAll(selector).forEach(button => { button.disabled = !reconnect.hidden })
 }
 function markStale() {
+  clearOperations()
   reconnect.hidden = false
   updateFreshness()
   syncWriteControls()
@@ -82,6 +83,8 @@ async function refresh(background = false) {
     // A clock tick alone should not replace the focused control or reset scroll.
     if (background && data && JSON.stringify({ ...data, now: nextData.now }) === JSON.stringify(nextData)) {
       data.now = nextData.now
+      if (page === 'operations') loadCases()
+      if (page === 'reviews') loadReviews()
       if (page === 'explore' && remoteSearch()) results()
       return
     }
@@ -136,7 +139,7 @@ function updateNavBadge() {
 function render() {
   if (!data) return
   const hash = location.hash.slice(1)
-  page = ['host', 'bookings', 'alerts'].includes(hash) ? hash : 'explore'
+  page = ['host', 'bookings', 'alerts', 'operations', 'reviews'].includes(hash) ? hash : 'explore'
   document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.hash === '#' + page))
   $('#account').textContent = data.user || 'Sign in'
   updateNavBadge()
@@ -264,7 +267,7 @@ function drawResults(found) {
   $('.count').textContent = items.length + ' charging spot' + (items.length === 1 ? '' : 's') + ' · Demo listings'
   $('#list').innerHTML = items.map(s => `<button type="button" class="spot" data-spot="${esc(s.key)}">
   <img class="thumb" src="${photo(s)}" alt="">
-  <span class="detail"><strong>${esc(s.title + s.unitLabel)}</strong><small>${data.areas[s.area]} · ${s.kind}${s.distance != null ? ' · ~' + (nearby ? s.distance.toFixed(1) : s.distance) + ' km' : ''}</small><span class="tag">${s.unavailable ? 'Occupied' : s.kind === 'Public' ? 'View only' : s.instant ? 'Instant booking' : 'Host approval'}</span>
+  <span class="detail"><strong>${esc(s.title + s.unitLabel)}</strong>${reviewBadge(s)}<small>${data.areas[s.area]} · ${s.kind}${s.distance != null ? ' · ~' + (nearby ? s.distance.toFixed(1) : s.distance) + ' km' : ''}</small><span class="tag">${s.unavailable ? 'Occupied' : s.kind === 'Public' ? 'View only' : s.instant ? 'Instant booking' : 'Host approval'}</span>
   <span class="spec">${icon('plug')}${s.plug} <b>·</b> ${icon('bolt')}${s.kw} kW${s.buffer_minutes ? ` <b>·</b> ${s.buffer_minutes}m buffer` : ''}</span></span>
   <span class="price">₹${s.price}<small>/hr est.</small><span>${icon('arrow')}</span></span></button>`).join('') || (nearby
     ? `<p class="empty">No matching Pune demo chargers within ${nearby.radius} km. Increase the radius, change filters or clear location.</p>`
@@ -318,7 +321,7 @@ function submit(fn) {
     try {
       await fn(Object.fromEntries(new FormData(e.target)))
     } catch (error) {
-      $('.error').textContent = error.message
+      if (e.target.isConnected) $('.error').textContent = error.message
     } finally {
       pending = false
       if (btn && document.contains(btn)) btn.disabled = !!$('#quote-copy') && availabilityStale()
@@ -358,7 +361,7 @@ function availableHours(s, day, duration) {
 
 function booking(s) {
   const specs = s.connectors.map(c => esc(c.plug) + ' · ' + c.kw + ' kW').join('<br>')
-  const details = `<img class="hero" src="${photo(s)}" alt=""><p>${data.areas[s.area]} · ${s.kind} charger · Demo listing</p><div class="summary">${specs}<br>₹${s.price}/hr estimated<br>Default hours ${hour(s.opens)} – ${hour(s.closes)} IST${s.buffer_minutes ? ` · ${s.buffer_minutes} min turnaround buffer` : ''}</div>`
+  const details = `<img class="hero" src="${photo(s)}" alt="">${reviewBadge(s)}<p>${data.areas[s.area]} · ${s.kind} charger · Demo listing</p><div class="summary">${specs}<br>₹${s.price}/hr estimated<br>Default hours ${hour(s.opens)} – ${hour(s.closes)} IST${s.buffer_minutes ? ` · ${s.buffer_minutes} min turnaround buffer` : ''}</div>`
   const title = esc(s.title + s.unitLabel)
   function show(content) {
     const directions = s.public_point && data.area_points ? '<details id="directions"><summary>Directions to demo area</summary></details>' : ''
@@ -512,6 +515,8 @@ function editSchedule(s, trigger) {
 }
 
 function dashboard() {
+  if (page === 'operations') return operations()
+  if (page === 'reviews') return listingReviews()
   if (page === 'alerts') {
     const notes = data.notifications || []
     main.innerHTML = `<section class="dash" aria-label="In-app alerts"><div class="city">${icon('pin')} Pune demo</div><h1>Alerts</h1>
@@ -545,9 +550,9 @@ function dashboard() {
   <div class="dash-bar"><h1>${host && data.user && tab !== 'Overview' ? tab : title}</h1>
   ${showStations && data.user ? '<button type="button" class="primary" id="publish">+ List a charger</button>' : ''}</div>
   ${!data.user ? '<p>Sign in to view your ' + (host ? 'listings and requests' : 'reservations') + '.</p><button type="button" class="primary" id="enter">Sign in</button>' :
-    (tab === 'Overview' ? `<div class="metrics">${[['Listed chargers',listings.filter(s=>s.enabled).length],['Pending requests',bookings.filter(b=>b.status === 'Requested').length],['Active sessions',bookings.filter(b=>b.status === 'Active').length]].map(([label,n]) => `<div>${label}<b>${n}</b></div>`).join('')}</div>` : '') +
-    (showStations ? `<h2>Charging stations</h2>` + (listings.map(s => `<article><img class="thumb" alt="" src="${photo(s)}"><div><strong>${esc(s.title)}</strong><p>${data.areas[s.area]} · ₹${s.price}/hr est. · ${s.enabled ? 'Listed' : 'Paused'} · ${hour(s.opens)}–${hour(s.closes)} IST</p></div>
-    <div class="actions"><button data-edit="${s.id}">Edit</button><button data-schedule="${s.id}">Schedule</button>${data.unit_editor ? `<button data-units="${s.id}">Units (${s.units.length})</button>` : ''}${data.demo_arrivals ? `<button data-entrance="${s.id}">Demo entrance</button>` : ''}${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button data-archive="${s.id}">Archive</button></div></article>`).join('') || '<p>No stations yet.</p>') : '') +
+    (tab === 'Overview' ? `<div class="metrics">${[['Listed chargers',listings.filter(s=>s.enabled && !s.holds?.length).length],['Pending requests',bookings.filter(b=>b.status === 'Requested').length],['Active sessions',bookings.filter(b=>b.status === 'Active').length]].map(([label,n]) => `<div>${label}<b>${n}</b></div>`).join('')}</div>` : '') +
+    (showStations ? `<h2>Charging stations</h2>` + (listings.map(s => `<article><img class="thumb" alt="" src="${photo(s)}"><div><strong>${esc(s.title)}</strong>${reviewBadge(s)}<p>${data.areas[s.area]} · ₹${s.price}/hr est. · ${s.holds?.length ? (s.enabled ? 'Suspended' : 'Paused and suspended') : (s.enabled ? 'Listed' : 'Paused')} · ${hour(s.opens)}–${hour(s.closes)} IST</p>${holdSummary(s)}</div>
+    <div class="actions"><button data-edit="${s.id}">Edit</button><button data-review="${s.id}">Listing review</button><button data-schedule="${s.id}">Schedule</button>${data.unit_editor ? `<button data-units="${s.id}">Units (${s.units.length})</button>` : ''}${data.demo_arrivals ? `<button data-entrance="${s.id}">Demo entrance</button>` : ''}${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button data-archive="${s.id}">Archive</button></div></article>`).join('') || '<p>No stations yet.</p>') : '') +
     (showBookings ? `<h2>Reservations</h2><p class="quote-note">Estimated costs only. Arrange payment directly with the host outside YAANIQ.</p>` +
     (shown.map(visitCard).join('') || '<p>No reservations here yet.</p>') : '')}
   </div></section>`
@@ -563,7 +568,8 @@ document.onclick = async e => {
     if ('close' in d) closeModal()
     if (b.id === 'account') {
       if (!data?.user) return auth(false)
-      popup(esc(data.user), '<button type="button" class="primary" data-action="logout">Sign out</button>', b)
+      const staff = reviewMenu(data.staff_roles)
+      popup(esc(data.user), staff + '<button type="button" class="primary" data-action="logout">Sign out</button>', b)
     }
     if (d.booking) {
       const booking = data.bookings.find(item => item.id === +d.booking)
@@ -577,6 +583,19 @@ document.onclick = async e => {
         card?.scrollIntoView({block: 'center'})
       }, {once: true})
     }
+    if (b.id === 'open-operations') {
+      closeModal()
+      location.hash = 'operations'
+    }
+    if (b.id === 'open-reviews') {
+      closeModal()
+      location.hash = 'reviews'
+    }
+    if (d.review) return await hostReview(b)
+    if (d.inspect) return await openListingReview(b)
+    if (d.correct) return submitCorrection(b)
+    if (d.report) return reportListing(b)
+    if (d.case) return await viewCase(b)
     if (d.visit) return await visitAction(b)
     if (d.tab) {
       if (page === 'host') hostTab = d.tab
@@ -635,10 +654,12 @@ modal.addEventListener('cancel', e => {
 })
 
 window.onhashchange = () => {
+  clearOperations()
   if (stopEntrance || $('#directions') || $('#host-pin')) closeModal()
   render()
 }
 window.addEventListener('pagehide', () => {
+  clearOperations()
   if (stopEntrance || $('#arrival') || $('#directions') || $('#host-pin')) closeModal()
   clearNearby()
   query = ''

@@ -9,7 +9,21 @@ import tempfile
 from ..core.clock import read_clock
 from ..services.booking_rules import TRANSITIONS, slot_instants
 
-VERSION = 4
+VERSION = 7
+REVIEW_TABLES = (
+    "evidence_grants",
+    "listing_reviews",
+    "review_evidence",
+    "review_events",
+    "review_receipts",
+)
+HOLD_TABLES = ("listing_revisions", "listing_holds", "moderation_deliveries")
+CASE_TABLES = (
+    "staff_grants",
+    "report_cases",
+    "moderation_events",
+    "moderation_receipts",
+)
 
 
 def micros(now):
@@ -104,6 +118,35 @@ def validate_schema(db, version=VERSION):
                 "code_closed",
             }
         )
+    if version >= 5:
+        required.update(CASE_TABLES)
+        required.update(
+            {
+                "protect_moderation_UPDATE",
+                "protect_moderation_DELETE",
+                "one_open_report",
+                "case_queue",
+                "assigned_cases",
+                "case_history",
+            }
+        )
+    if version >= 6:
+        required.update(HOLD_TABLES)
+        required.update({"active_holds", "due_deliveries"})
+        db.execute("SELECT listing_revision FROM moderation_events LIMIT 0")
+    if version >= 7:
+        required.update(REVIEW_TABLES)
+        required.update(
+            {
+                "one_live_review",
+                "review_expiry",
+                "review_queue",
+                "owner_reviews",
+                "review_history",
+                "protect_review_UPDATE",
+                "protect_review_DELETE",
+            }
+        )
     present = {r[0] for r in db.execute("SELECT name FROM sqlite_master")}
     if not required <= present:
         raise ValueError("Incomplete marketplace schema")
@@ -117,7 +160,7 @@ def upgrade(db, path, clock, baseline):
     if version == VERSION:
         validate_schema(db)
         return
-    if version not in (0, 1, 2, 3):
+    if version not in (0, 1, 2, 3, 4, 5, 6):
         raise ValueError("Unsupported marketplace schema")
     now = read_clock(clock)
     tables = {
@@ -138,10 +181,51 @@ def upgrade(db, path, clock, baseline):
         db.execute("PRAGMA user_version=2")
     if version < 3:
         install_integrity(db)
-    validate_schema(db, 3)
-    statements(db, Path(__file__).with_name("0004_arrivals.sql").read_text())
+    if version < 4:
+        validate_schema(db, 3)
+        statements(db, Path(__file__).with_name("0004_arrivals.sql").read_text())
+        db.execute("PRAGMA user_version=4")
+    validate_schema(db, max(version, 4))
+    if version < 6:
+        install_cases(db, version)
+    validate_schema(db, 6)
+    statements(db, Path(__file__).with_name("0007_reviews.sql").read_text())
+    for op in ("UPDATE", "DELETE"):
+        db.execute(f"""CREATE TRIGGER protect_review_{op} BEFORE {op} ON review_events
+            BEGIN SELECT RAISE(ABORT,'immutable review history'); END""")
     validate_schema(db)
-    db.execute("PRAGMA user_version=4")
+    db.execute(f"PRAGMA user_version={VERSION}")
+
+
+def install_cases(db, version):
+    # SQLite cannot widen CHECK constraints in place. Keep the original
+    # tables and all links intact until the new schema has accepted every row.
+    if version == 5:
+        for index in (
+            "one_open_report",
+            "case_queue",
+            "assigned_cases",
+            "case_history",
+        ):
+            db.execute(f"DROP INDEX {index}")
+        for table in CASE_TABLES:
+            db.execute(f"ALTER TABLE {table} RENAME TO old_{table}")
+    statements(db, Path(__file__).with_name("0006_cases.sql").read_text())
+    if version == 5:
+        for table in CASE_TABLES:
+            columns = ",".join(
+                row[1] for row in db.execute(f"PRAGMA table_info(old_{table})")
+            )
+            db.execute(
+                f"INSERT INTO {table} ({columns}) SELECT {columns} FROM old_{table}"
+            )
+        for table in reversed(CASE_TABLES):
+            db.execute(f"DROP TABLE old_{table}")
+    else:
+        statements(db, Path(__file__).with_name("backfill_reports.sql").read_text())
+    for op in ("UPDATE", "DELETE"):
+        db.execute(f"""CREATE TRIGGER protect_moderation_{op} BEFORE {op} ON moderation_events
+            BEGIN SELECT RAISE(ABORT,'immutable moderation history'); END""")
 
 
 def install_integrity(db):

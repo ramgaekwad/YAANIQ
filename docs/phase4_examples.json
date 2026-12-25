@@ -1,0 +1,32 @@
+{
+  "actors": {
+    "host": 2, "driver": 3, "support": 4, "reviewer": 5, "unrelated": 6
+  },
+  "listing": {"id": 9, "owner": 2, "plug": "Type 2", "enabled": true},
+  "bookings": [
+    {"id": 1, "station": 9, "driver": 3, "status": "Confirmed", "start": 10},
+    {"id": 2, "station": 9, "driver": 3, "status": "Requested", "start": 13}
+  ],
+  "report": {
+    "path": "/api/bookings/1/listing-reports",
+    "key": "be641273-02ec-4523-84b3-843c33861779",
+    "body": {"category": "wrong_connector"},
+    "receipt": {"id": "78433dd0-5e61-40f7-84b6-3c083b4b8c3f", "category": "wrong_connector", "status": "Open", "outcome": null}
+  },
+  "queue_item": {
+    "id": "78433dd0-5e61-40f7-84b6-3c083b4b8c3f", "station": 9,
+    "category": "wrong_connector", "status": "Open", "version": 1,
+    "created_at": "2026-12-24T03:30:00Z"
+  },
+  "assign": {"action": "assign", "reviewer": 5, "version": 1},
+  "dismiss": {"action": "dismiss", "reason": "insufficient_information", "version": 2},
+  "denials": {"unrelated_receipt": 404, "support_evidence": 403, "stale_assignment": 409},
+  "hold": {
+    "action": "suspend", "reason": "connector_mismatch", "version": 2, "revision": 0,
+    "after": ["Confirmed", "Declined"], "stale_reservation": 409,
+    "correction_after_visit": "CCS2",
+    "submit": {"action": "submit_correction", "version": 3, "revision": 1},
+    "restore": {"action": "restore", "reason": "corrected", "version": 4, "revision": 1},
+    "restore_while_paused": {"visible": false}
+  }
+}

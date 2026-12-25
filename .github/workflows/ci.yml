@@ -35,6 +35,8 @@ jobs:
           node --check web/discovery.js
           node --check web/inventory.js
           node --check web/visits.js
+          node --check web/operations.js
+          node --check web/reviews.js
       - name: Run marketplace unit and integration tests
         run: python -B -m pytest tests/unit tests/integration tests/test_market.py -q -p no:cacheprovider
       - name: Install Playwright Chromium
@@ -49,4 +51,4 @@ jobs:
           compose_trial up -d --wait --wait-timeout 120
           endpoint=$(compose_trial port db 5432)
           export YAANIQ_TEST_PORT="${endpoint##*:}"
-          python -B -m pytest tests/postgis/rehearse.py tests/postgis/http_lifecycle.py tests/browser -q -p no:cacheprovider
+          python -B -m pytest tests/postgis/rehearse.py tests/postgis/http_lifecycle.py tests/integration/test_moderation.py tests/integration/test_reviews.py tests/browser -q -p no:cacheprovider

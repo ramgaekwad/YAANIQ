@@ -1,4 +1,4 @@
-"""Opt-in PostgreSQL repository for an imported Phase 3 schema."""
+"""Opt-in PostgreSQL repository for an imported marketplace schema."""
 
 from contextlib import contextmanager
 import re
@@ -15,7 +15,7 @@ from .import_v4 import import_script, read_snapshot
 
 
 def prepare_trial(dsn, schema, source):
-    """Create an isolated runtime from a read-only SQLite v4 snapshot."""
+    """Create an isolated runtime from a read-only SQLite v4 through v7 snapshot."""
     with psycopg.connect(dsn, autocommit=True) as conn:
         for stmt in import_script(read_snapshot(source), schema, runtime=True):
             conn.execute(stmt)
@@ -103,6 +103,12 @@ class Connection:
             query += " WHERE unit_id=(SELECT unit_id FROM bookings WHERE id=?)"
             args = (booking,)
         elif station is not None:
+            if unit is None:
+                # Freeze station-wide changes before enumerating the units. A
+                # concurrent layout replacement must not escape a listing hold.
+                self.execute(
+                    "SELECT id FROM stations WHERE id=? FOR NO KEY UPDATE", (station,)
+                )
             query += " WHERE station=?"
             args = (station,)
             if unit is not None:
@@ -143,8 +149,8 @@ class PostgresRepo(MarketRepo):
 
     def init_schema(self, clock):
         with self.connect() as db:
-            if db.execute("SELECT version FROM schema_version").fetchone()[0] != 4:
-                raise RuntimeError("Expected Phase 3 schema v4")
+            if db.execute("SELECT version FROM schema_version").fetchone()[0] != 7:
+                raise RuntimeError("Expected marketplace schema v7")
 
     @contextmanager
     def discovery_snapshot(self, clock):

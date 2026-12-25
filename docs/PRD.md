@@ -1,12 +1,12 @@
 # YAANIQ — Product requirements and implementation
 
-**23 December 2026 · Local prototype · Phase 2**
+**25 December 2026 · Local prototype · Phase 4 verification**
 
 ## Product brief
 
 YAANIQ helps EV drivers find a compatible charger and reserve time with a nearby host. Hosts can publish spare charging hours, review requests and control access. The first product is a desktop-first browser marketplace. Roadside assistance is a future product direction.
 
-**Current milestone.** Drivers and hosts can reserve fictional Pune chargers, verify arrival and complete a simulated visit in separate browser profiles. The [Phase 2 report](PHASE_2_COMPLETION_REPORT.md) records local acceptance and remaining release checks. No real charger is controlled.
+**Current milestone.** Drivers and hosts can discover fictional Pune chargers, reserve time, verify arrival and complete a simulated visit in separate browser profiles. The [Phase 3 report](PHASE_3_COMPLETION_REPORT.md) records local results and outstanding release reviews. No real charger is controlled.
 
 [Requirements](#acceptance-criteria) · [Visit workflow](#6-phase-2-visit-implementation) · [Roadmap](#7-roadmap-and-release-acceptance) · [Verification](#8-verification-record)
 
@@ -20,7 +20,7 @@ Drivers need a compatible connector, a usable time window and a cost estimate be
 | --- | --- | --- |
 | EV driver | Plan a charging stop. | Search by area and connector, review hours and estimate, request a slot and track the result. |
 | Charger host | Offer spare capacity on their terms. | Publish a listing, set availability and price, review requests, approve or decline, pause discovery when needed. |
-| Pilot reviewer | Review listings and resolve issues. | Future operations role for verification, reporting and suspensions with an audit trail. |
+| Pilot reviewer | Review listings and resolve issues. | Local staff can review reports and suspend listings with an audit trail. Assigned evidence reviewers can inspect fictional submissions. |
 
 ### Acceptance criteria
 
@@ -43,7 +43,7 @@ Drivers need a compatible connector, a usable time window and a cost estimate be
 
 The current demo uses IST, whole-hour starts and one to four hours per booking. The allowed calendar runs from today through seven days ahead, inclusive. Today's start must be later than the current hour. A slot must fit within opening hours on one day. Intervals may touch after applying the 0, 15 or 30 minute turnaround buffer, including across midnight.
 
-R01–R05 cover the local marketplace. R06–R08 have API and browser coverage. R09–R12 are future requirements. The [test plan](TESTING_STRATEGY.md) uses these same IDs.
+R01–R05 cover the local marketplace. R06–R08 have API and browser coverage. R09–R10 are in local testing, with independent charging units in the optional PostgreSQL trial. R11 has local coverage for reports, staff review, listing holds, corrections, fictional host evidence and in-app alerts. R12 remains a future pilot decision. The [test plan](TESTING_STRATEGY.md) uses these same IDs.
 
 ## 2. Desktop experience and pricing
 
@@ -78,7 +78,7 @@ Account sign-in is available. Document review and driver photo capture are propo
 
 | **Capability** | **Proposed behavior** | **Decision or gate** |
 | --- | --- | --- |
-| Host verification | Review defined evidence before publishing a verified listing. Give the host a status and a reason when changes are needed. | Define accepted evidence, who reviews it and what a verification badge means. |
+| Host verification | The demo applies a revision-specific review label after a separate reviewer checks the fictional permission and connector fixtures. | Real verification still requires agreed evidence, access and retention rules. |
 | Driver live photo | Assess a consented photo captured in-app. Show only the evidence or status needed for the booking. | Choose the minimum image needed, an alternative path and a deletion policy. A photo does not verify battery health. |
 | Home address | Use approximate location in discovery. Consider limited exact-address access for an eligible confirmed driver. | Define visibility window and revocation after cancellation. Exclude addresses from public listings and logs. |
 | Issue reports | Allow a participant to report a listing or visit. Provide a reviewer queue and record each decision. | Define escalation ownership and minimum access rights before collecting real reports. |
@@ -140,7 +140,7 @@ The [booking lifecycle](API_CONTRACTS.md#booking-lifecycle) defines allowed tran
 
 ## 7. Roadmap and release acceptance
 
-The [Phase 3 implementation plan](PHASE_3_IMPLEMENTATION_PLAN.md) breaks R09 and R10 into work items, decision points and release checks.
+The [Phase 3 plan](PHASE_3_IMPLEMENTATION_PLAN.md) covers R09 and R10. The [Phase 4 implementation plan](PHASE_4_IMPLEMENTATION_PLAN.md) documents the report, moderation and host review workflows for R11.
 
 | **Phase** | **Delivery focus** | **Exit gate** |
 | --- | --- | --- |
@@ -164,4 +164,4 @@ Pilot city and initial EV segment. Whether to adopt the proposed React stack. Wh
 
 ## 8. Verification record
 
-See the [Phase 2 completion report](PHASE_2_COMPLETION_REPORT.md) for the tested baseline, local results, browser walkthrough and limitations. Follow the [testing strategy](TESTING_STRATEGY.md) for subsequent releases.
+See the [Phase 2 completion report](PHASE_2_COMPLETION_REPORT.md) for the visit baseline and the [Phase 3 verification report](PHASE_3_COMPLETION_REPORT.md) for discovery, database and recovery results. See the [Phase 4 report](PHASE_4_COMPLETION_REPORT.md) for local trust and operations results. Follow the [testing strategy](TESTING_STRATEGY.md) for subsequent releases.

@@ -1,10 +1,10 @@
-# Phase 3 local verification · 24 December 2026
+# Phase 3 verification · 24 December 2026
 
 **Continue local trials and defer release.** SQLite remains the default. The [optional PostgreSQL demo](../README.md#optional-phase-3-database-assessment) starts with generated listings and a new schema. Use fictional accounts and locations only.
 
 ## Database readiness and load testing
 
-The current assessment covers `2c88635` plus the local database, discovery and test changes. The working SQLite database was left untouched. All imports, reservations and failure injection used generated records in isolated databases.
+The current assessment covers [revision `75d77c8`](https://github.com/ramgaekwad/YAANIQ/commit/75d77c8d7fb6e2817946b9413309469c6a9fedff). The working SQLite database was left untouched. All imports, reservations and failure injection used generated records in isolated databases.
 
 ### Integrity and recovery
 
@@ -23,11 +23,24 @@ The [load test](TESTING_STRATEGY.md#discovery-load-test) used local Uvicorn and 
 | 10,000 | 1,126 | 382 ms | 459 ms | 491 ms | 9.64 |
 | 50,000 | 5,626 | 925 ms | 1,110 ms | 1,139 ms | 4.02 |
 
-A single first request at 5,000 generated stations took 1,286 ms on `2c88635` and 225 ms on the local revision with the same fixture. These two observations are indicative only. The table measures connection setup through receipt of the complete response for a 500 m, one-hour Type 2 search. It excludes rendering. The fixture concentrates stations at eight synthetic points. Larger result sets, real geography, write-heavy traffic, network distance and sustained demand still need evaluation before sizing a pilot. The endpoint returns all matches, so bounded responses are worth testing next.
+A single first request at 5,000 generated stations took 1,286 ms on `2c88635` and 225 ms on `75d77c8` with the same fixture. These two observations are indicative only. The table measures connection setup through receipt of the complete response for a 500 m, one-hour Type 2 search. It excludes rendering. The fixture concentrates stations at eight synthetic points. Larger result sets, real geography, write-heavy traffic, network distance and sustained demand still need evaluation before sizing a pilot. The endpoint returns all matches, so bounded responses are worth testing next.
 
 ### Workflow status
 
-[Marketplace CI run 51507689271](https://github.com/ramgaekwad/YAANIQ/actions/runs/51507689271) failed on `2c88635`. The isolated browser job exceeded its 1.8-second wait for the fictional entrance dialog to close. GitHub skipped the PostGIS step. The revised [privacy test](../tests/browser/test_location_privacy.py) uses a controlled browser clock and checks visibility at 999 ms and dismissal at 1,000 ms. Production timing is unchanged. These changes remain local and have no hosted result.
+[Marketplace CI run 51510129140](https://github.com/ramgaekwad/YAANIQ/actions/runs/51510129140) passed for `75d77c8`. GitHub Actions completed the Python and JavaScript checks, unit and integration tests, isolated Chromium journeys, migration rehearsal and PostGIS API and browser tests. The discovery load test runs separately.
+
+The previous [Marketplace CI run 51507689271](https://github.com/ramgaekwad/YAANIQ/actions/runs/51507689271) failed on `2c88635`. The isolated browser job exceeded its 1.8-second wait for the fictional entrance dialog to close. GitHub skipped the PostGIS step. The revised [privacy test](../tests/browser/test_location_privacy.py) uses a controlled browser clock and checks visibility at 999 ms and dismissal at 1,000 ms. Production timing is unchanged.
+
+### Local regression results
+
+| Check | Result |
+| --- | --- |
+| SQLite, API and Chrome | 119 passed. The PostgreSQL-only journey was skipped. |
+| Browser suite with CI's Playwright 1.52 and Chromium | 48 passed, one PostgreSQL-only skip. This repeats the browser coverage above. |
+| PostgreSQL recovery, API and Chromium | 66 passed in the full rerun. The remaining host and driver journey passed three consecutive isolated runs after a test change. |
+| Outages and privacy | Browser checks covered blocked map tiles, a missing local extract, unavailable discovery, stale availability, entrance expiry and cancellation in another tab. |
+
+The first local PostgreSQL run lost its disposable server. In a fresh service, the [unit editor journey](../tests/browser/test_marketplace.py) timed out expecting an empty CCS2 search. Both the host page reload and the acceptance action fetch the market. The test now waits for the requested and confirmed states in order, checks the discovery response excludes the reserved unit, and verifies the Type 2 result uses a different unit. This test-only change is local and postdates the successful hosted run. The full suite was not repeated after this change. Local runs still report a Starlette test-client deprecation warning.
 
 ## Earlier assessment and follow-ups
 
@@ -46,7 +59,7 @@ The [fictional entrance trial](../README.md#location-privacy-in-the-trial) remai
 
 The [title checks](../backend/app/services/location_privacy.py) screen common address and contact patterns and mask detected names in existing listings, booking views and linked alerts. Screening is incomplete by design. It does not erase historical database values or review backups. Test traffic uses fictional labels. Real address disclosure still requires review of the policy, deployment logs, storage and provider traffic.
 
-The SQLite and Chrome run passed 119 checks with one PostgreSQL-only skip. The combined PostgreSQL run passed 62 checks, including both migration checks and all browser journeys. One HTTP log assertion targeted the wrong test-client logger. After correcting capture, all 12 HTTP checks passed on rerun, including verification that the request path appeared without the gate value or submitted coordinate. That covers all 63 PostgreSQL checks across runs. The existing Starlette deprecation warning remains. Hosted CI and independent review remain open.
+The SQLite and Chrome run passed 119 checks with one PostgreSQL-only skip. The combined PostgreSQL run passed 62 checks, including both migration checks and all browser journeys. One HTTP log assertion targeted the wrong test-client logger. After correcting capture, all 12 HTTP checks passed on rerun, including verification that the request path appeared without the gate value or submitted coordinate. That covers all 63 PostgreSQL checks across runs. The existing Starlette deprecation warning remains. At this point hosted CI and independent review were still open. See [workflow status](#workflow-status) for the subsequent run.
 
 ### Location and navigation · 24 December 2026
 
@@ -85,4 +98,4 @@ The [benchmark](../tests/postgis/http_lifecycle.py) added 5,000 synthetic statio
 - Review the selected free service for pilot traffic, licensing and privacy. OpenFreeMap has no uptime guarantee. Continue using synthetic neighbourhood points. Keep directions to real addresses disabled until review.
 - Complete the location policy review and inspect logs, caches and outbound traffic before any precise-location work. The gate trial is off by default, accepts only three labels and rechecks access every two seconds while open. The display clears after ten seconds at most under normal foreground operation.
 - Review the new integrity migration and agree on a cutover and rollback procedure for the target environment. Keep the verified source unchanged until the migration decision. If the target has accepted writes, freeze both stores and reconcile before any rollback.
-- Obtain a successful hosted run for the integrated revision and record both reviewers’ decisions.
+- Record both reviewers’ decisions against the verified revision and repeat CI if the implementation changes.

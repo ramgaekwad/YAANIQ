@@ -10,7 +10,9 @@ from ..services.location_privacy import private_title, public_title
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import visits, discovery, inventory
+from . import visits, discovery, inventory, moderation, reviews
+from ..repo import reviews as review_store
+from ..repo.moderation import booking_reports, roles, owner_holds, held, revise
 from ..core.clock import Clock
 from ..core.config import (
     AREAS,
@@ -187,6 +189,8 @@ def _validate_live_bookings_against_listing(
 def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
     """Create the marketplace APIRouter wired to the given repository and clock."""
     router = APIRouter()
+    router.include_router(reviews.routes(repo, clock, _require_user))
+    router.include_router(moderation.routes(repo, clock, _require_user))
     router.include_router(discovery.routes(repo, clock))
     router.include_router(inventory.routes(repo, clock, _require_user))
 
@@ -259,7 +263,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 """SELECT id, title, area, plug, kw, price, kind, opens, closes,
                           enabled, instant, buffer_minutes, CASE WHEN owner=? THEN 1 ELSE 0 END AS mine
                    FROM stations
-                   WHERE archived=0 AND (enabled=1 OR owner=?)""",
+                   WHERE archived=0 AND (owner=? OR (enabled=1 AND NOT EXISTS (
+                       SELECT 1 FROM listing_holds h WHERE h.station=stations.id AND h.released_at IS NULL)))""",
                 (uid, uid),
             ).fetchall()
 
@@ -307,8 +312,13 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             inventories = (
                 db.inventories(station_ids) if hasattr(db, "inventory") else None
             )
+            reviewed = review_store.badges(db, now)
+            holds = owner_holds(db, uid) if uid else {}
             for row in station_rows:
                 item = dict(row)
+                item["reviewed"] = row["id"] in reviewed
+                if row["mine"]:
+                    item["holds"] = holds.get(row["id"], [])
                 item["title"] = public_title(item["title"])
                 lat, lon = DEMO_POINTS[item["area"]]
                 item["public_point"] = {"lat": lat, "lon": lon}
@@ -352,7 +362,9 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     if request.app.state.demo_arrivals and hasattr(db, "inventory")
                     else set()
                 )
+                reports = booking_reports(db, uid)
                 for booking in bookings:
+                    booking["reports"] = reports.get(booking["id"], [])
                     booking["title"] = public_title(booking["title"])
                     booking["visit"] = visits.Visit(db, now, booking["id"], uid).view()
                     if (
@@ -371,13 +383,15 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                         f"""SELECT b.station, {selection} b.day, b.start_hour AS start, b.end_hour AS end, b.buffer_minutes
                            FROM {lifecycle.calendar(db)} b
                            JOIN stations s ON b.station = s.id
-                           WHERE (b.status='Active' OR (b.status IN ('Confirmed','Completed','Interrupted') AND b.day>=?)) AND s.archived=0""",
+                           WHERE (b.status='Active' OR (b.status IN ('Confirmed','Completed','Interrupted') AND b.day>=?)) AND s.archived=0
+                           AND NOT EXISTS (SELECT 1 FROM listing_holds h WHERE h.station=s.id AND h.released_at IS NULL)""",
                         (yesterday_iso,),
                     ).fetchall(),
                 )
             )
             return {
                 "user": user["name"] if user else None,
+                "staff_roles": sorted(roles(db, uid)) if uid else [],
                 "areas": AREAS,
                 "area_points": [{"lat": lat, "lon": lon} for lat, lon in DEMO_POINTS],
                 "discovery": True,
@@ -500,6 +514,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     f"Cannot update listing: {affected} live booking(s) would be affected.",
                 )
 
+            if reset_schedule or any(station[k] != v for k, v in raw_updates.items()):
+                revise(db, key, now)
             if raw_updates:
                 if raw_updates.get("area", station["area"]) != station["area"]:
                     inventory.forget_entrance(db, key)
@@ -570,6 +586,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     f"Cannot update schedule: {affected} live booking(s) fall outside new availability.",
                 )
 
+            revise(db, key, now)
             for entry in data.days:
                 is_override = int(
                     entry.closed
@@ -623,6 +640,7 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     409,
                     "Resolve or cancel active and pending bookings before archiving this listing.",
                 )
+            review_store.invalidate(db, now, key)
             inventory.forget_entrance(db, key)
             db.execute(
                 "UPDATE stations SET archived=1, enabled=0 WHERE id=?",
@@ -679,6 +697,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             if not station or station["kind"] != "Home" or station["owner"] == uid:
                 raise HTTPException(403, "This listing cannot be booked.")
 
+            if held(db, data.station):
+                raise HTTPException(409, "Listing unavailable.")
             title = public_title(station["title"])
             opens, closes, closed_for_day, is_blackout = (
                 lifecycle.get_station_day_window(db, station, chosen)

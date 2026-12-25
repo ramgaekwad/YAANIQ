@@ -22,7 +22,7 @@ setInterval(updateFreshness, 1000)
 
 function matchingUnits() {
   return data.stations.flatMap(site => {
-    if (!site.enabled || (kind !== 'All' && site.kind !== kind) ||
+    if (!site.enabled || site.holds?.length || (kind !== 'All' && site.kind !== kind) ||
         (filters.price && site.price > +filters.price) ||
         (filters.mode && (site.kind !== 'Home' || !!site.instant !== (filters.mode === 'instant'))) ||
         !(site.title + ' ' + data.areas[site.area]).toLowerCase().includes(query.trim().toLowerCase())) return []
@@ -189,6 +189,7 @@ async function results() {
       item.public_point = result.public_point
       item.distance = result.distance_km
       item.starts = result.starts
+      item.reviewed = result.reviewed
     }
     if (filters.radius && !sort) items.sort((a,b) => a.distance - b.distance)
     status.textContent = filters.radius ? 'Approximate distances from ' + data.areas[filters.area] + ' · Demo locations' : ''

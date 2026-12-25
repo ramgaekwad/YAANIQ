@@ -5,6 +5,10 @@ import sys
 from playwright.sync_api import expect
 import pytest
 
+# Allow for Chrome navigation and the write followed by a fresh market read
+# on the Docker trial. Keep individual UI action and assertion limits intact.
+NETWORK_TIMEOUT_MS = 15_000
+
 
 def fits(page):
     for element in page.locator(
@@ -27,7 +31,9 @@ class User:
             if r.url.endswith("/api/market")
             else None,
         )
-        page.goto("/")
+        # Wait for the marketplace itself below, independently of listing images.
+        page.set_default_navigation_timeout(NETWORK_TIMEOUT_MS)
+        page.goto("/", wait_until="domcontentloaded")
         expect(page.locator(".spot")).to_have_count(8)
         assert self.loads == [200]
         fits(page)
@@ -45,7 +51,9 @@ class User:
         return target
 
     def activate(self, selector):
-        target = self.reach(selector)
+        self.press(self.reach(selector))
+
+    def press(self, target):
         if self.keyboard:
             self.page.keyboard.press("Enter")
         else:
@@ -75,8 +83,11 @@ class User:
         assert target.evaluate("s => s.selectedIndex") == index
 
     def save(self, selector="dialog form .primary"):
-        with self.page.expect_response("**/api/market") as response:
-            self.activate(selector)
+        target = self.reach(selector)
+        with self.page.expect_response(
+            "**/api/market", timeout=NETWORK_TIMEOUT_MS
+        ) as response:
+            self.press(target)
         assert response.value.ok
         expect(self.page.locator("#main")).to_have_attribute("aria-busy", "false")
         expect(self.page.locator("dialog")).not_to_be_visible()
@@ -98,8 +109,15 @@ class User:
 
     def visit(self, section):
         self.activate(f'nav a[href="#{section}"]')
-        self.page.reload()
-        expect(self.page.locator("h1")).to_be_visible()
+        # Let keyboard-driven hash navigation settle before reloading. Check
+        # the fresh response as well as the screen it actually populated.
+        main = self.page.locator("main")
+        expect(main).to_have_attribute("data-page", section)
+        with self.page.expect_response("**/api/market") as response:
+            self.page.reload()
+        assert response.value.ok
+        expect(main).to_have_attribute("data-page", section)
+        expect(main.locator("h1")).to_be_visible()
 
     def find(self):
         self.visit("explore")
@@ -192,10 +210,16 @@ def test_booking_journey(profile, width):
     host.save('[data-action$="/resume"]')
     expect(other.find()).to_have_count(1)
     other.page.keyboard.press("Escape")
+    # Switch back from the driver's search before editing the host's schedule.
+    h.bring_to_front()
     host.activate("[data-schedule]")
     fits(h)
     host.select("opens_4", 11)
-    host.save()
+    with h.expect_response(
+        "**/api/stations/*/schedule", timeout=NETWORK_TIMEOUT_MS
+    ) as saved:
+        host.save()
+    assert saved.value.request.method == "PUT" and saved.value.ok
     expect(other.find()).to_have_count(0)
     expect(other.page.locator("[name=start]")).to_have_value("11")
     other.page.keyboard.press("Escape")
@@ -336,9 +360,13 @@ def test_desktop_visit(profile, market_clock, monkeypatch):
     host.fill("price", "85")
     host.save()
     market_clock[0] = market_clock[0].replace(day=18, hour=10)
+    # The arrival code is deliberately hidden if the driver tab is backgrounded.
+    driver.page.bring_to_front()
     driver.page.reload()
     driver.activate('[data-visit="code"]')
-    driver.activate("dialog form .primary")
+    with driver.page.expect_response("**/api/bookings/1/code") as issued:
+        driver.activate("dialog form .primary")
+    assert issued.value.status == 201
     digits = driver.page.locator("#arrival strong").inner_text()
     assert len(digits) == 6
     driver.page.keyboard.press("Escape")
@@ -402,8 +430,10 @@ def test_visit_expiry(profile, market_clock, approved):
         user.page.reload()
         card = user.page.locator("#booking-1")
         expect(card).to_contain_text("Expired")
-        expect(card.locator("button")).to_have_count(1)
-        expect(card.locator("button")).to_have_text("Visit history")
+        expected = ["Visit history"]
+        if user is driver:
+            expected.append("Report listing")
+        expect(card.locator("button")).to_have_text(expected)
 
 
 @pytest.mark.parametrize("server", [True], indirect=True)
@@ -446,16 +476,26 @@ def test_postgres_unit_editor(profile, trial_repo, server, market_clock):
     with p.expect_response("**/api/discovery?*"):
         p.click("#search")
     expect(p.locator(".spot")).to_have_count(1)
+    reserved_unit = p.locator(".spot").get_attribute("data-spot")
+    assert reserved_unit
     p.click(".spot")
     expect(p.locator("select[name=connector]")).to_contain_text("CCS2")
     driver.save()
     expect(p.locator("article")).to_contain_text("CCS2")
-    host.page.reload()
+    h.reload()
+    # The reload also requests /api/market. Wait for it to render before
+    # listening for the refresh triggered by the host's acceptance.
+    expect(h.locator("#booking-1")).to_contain_text("Requested")
     host.save('[data-action="bookings/1/accept"]')
-    driver.activate('nav a[href="#explore"]')
+    expect(h.locator("#booking-1")).to_contain_text("Confirmed")
+    with p.expect_response("**/api/discovery?*") as lookup:
+        driver.activate('nav a[href="#explore"]')
+    assert lookup.value.ok
+    assert reserved_unit not in {row["unit_id"] for row in lookup.value.json()["items"]}
     expect(p.locator(".empty")).to_be_visible()
     p.select_option("#plug", "Type 2")
     expect(p.locator(".spot")).to_have_count(1)
+    expect(p.locator(".spot")).not_to_have_attribute("data-spot", reserved_unit)
     market_clock[0] = market_clock[0].replace(day=18, hour=9, minute=45)
     driver.visit("bookings")
     other = p.context.new_page()
