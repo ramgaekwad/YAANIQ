@@ -475,6 +475,7 @@ def test_postgres_unit_editor(profile, trial_repo, server, market_clock):
     p.select_option("#time", "10")
     with p.expect_response("**/api/discovery?*"):
         p.click("#search")
+    expect(p.locator("#freshness")).to_contain_text("Checked")
     expect(p.locator(".spot")).to_have_count(1)
     reserved_unit = p.locator(".spot").get_attribute("data-spot")
     assert reserved_unit
