@@ -2,7 +2,7 @@
 const freeTiles = 'https://tiles.openfreemap.org'
 const streetOptions = {
   style: freeTiles + '/styles/positron',
-  minZoom: 8, maxZoom: 18,
+  minZoom: 6, maxZoom: 18,
   renderWorldCopies: false, attributionControl: false,
   dragRotate: false, pitchWithRotate: false, maxPitch: 0,
   // No credentials, access tokens, geocoding or third-party fallback service.
@@ -99,7 +99,7 @@ function updateStreetPins() {
     $('#pins').prepend(dot)
   }
   // Background availability checks should leave a manually panned map alone.
-  const key = pinGroups.map(g => g.location.join(',')).sort().join('|') + (nearby ? '|nearby' : '')
+  const key = pinGroups.map(g => g.location.join(',')).sort().join('|') + (nearby ? '|nearby' + nearby.radius : '|' + (filters.radius || ''))
   if (key && key !== mapBoundsKey) fitChargers()
   mapBoundsKey = key
   projectPins()
@@ -115,7 +115,13 @@ function fitChargers() {
   if (nearby) {
     const nearest = matches.reduce((a,b) => a.distance < b.distance ? a : b)
     const {lat, lon} = nearest.public_point
-    const km = Math.ceil(nearest.distance)
+    const km = Math.max(nearby.radius, Math.ceil(nearest.distance))
+    bounds.extend([lon - km / 104, lat - km / 110])
+    bounds.extend([lon + km / 104, lat + km / 110])
+  }
+  if (!nearby && filters.radius && data.area_points?.[filters.area]) {
+    const {lat, lon} = data.area_points[filters.area]
+    const km = Number(filters.radius)
     bounds.extend([lon - km / 104, lat - km / 110])
     bounds.extend([lon + km / 104, lat + km / 110])
   }

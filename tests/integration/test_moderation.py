@@ -210,6 +210,7 @@ def test_immutable_history_and_sqlite_recovery(accounts, tmp_path):
         db.execute("""INSERT INTO booking_events(booking_id,kind,actor_type,user_id,occurred_at,dedupe_key)
         VALUES(1,'host_absent','driver',3,1234567,'legacy')""")
         for table in (
+            "station_photos",
             *reversed(migrations.REVIEW_TABLES),
             "moderation_deliveries",
             "listing_holds",
@@ -419,7 +420,10 @@ def test_upgrade_populated_v5(tmp_path):
     # Use the old CHECK constraints and immutable event triggers on real v5 rows.
     with repo.connect(write=True) as db:
         for table in reversed(
-            migrations.CASE_TABLES + migrations.HOLD_TABLES + migrations.REVIEW_TABLES
+            migrations.CASE_TABLES
+            + migrations.HOLD_TABLES
+            + migrations.REVIEW_TABLES
+            + ("station_photos",)
         ):
             db.execute(f"DROP TABLE {table}")
         migrations.statements(

@@ -65,13 +65,17 @@ Try **Pune Junction** or **North Main Road** in Explore. Pick a suggestion with 
 
 Open a listing and choose **Directions to demo area**. Start from the current search centre, a neighbourhood or another street or landmark. **Preview route** steps through the roads. Driving distance and ETA use nearby road points and estimated speeds without live traffic. A route outline remains available when the street map fails. Do not use these previews for live navigation.
 
+### Station photos
+
+In **Host space**, choose **List a home charger** or edit a listing. Attach one optional still JPEG, PNG or WebP (up to 5 MB and 20 megapixels). Preview the photo and save the listing to publish it. Edit the listing to replace or remove it. The app strips metadata and stores a resized JPEG. Photos are public while the listing is visible. Use fictional examples without identifiable people, addresses or number plates. Listings without an upload use illustrative images, including AI-generated examples.
+
 In **Host space**, publish or edit a listing and open **Choose neighbourhood on map**. Search for a public place, click the map or drag the pin. The editor shows a nearby landmark or road and selects the nearest demo neighbourhood within 5 km. Only the selected neighbourhood is saved. Keep private addresses out of the demo.
 
 Place search and driving previews run in the browser using a bundled [OpenStreetMap extract](web/data/README.md) covering part of Pune. No geocoding or routing account is needed. Street names use representative points and address coverage is partial.
 
 ### Search near your location
 
-Choose **Use my location** for a one-time nearby search on localhost or HTTPS. Allow location access when prompted. YAANIQ shows the nearest matches first within 5 km, or reuses a radius you already selected. Change the radius to 1, 2, 5, 10 or 25 km. A blue dot on the street map shows your approximate position when there are results. If you're outside the demo area or prefer manual search, choose a Pune neighbourhood in **More filters**.
+Choose **Use my location** for a one-time nearby search on localhost or HTTPS. Allow location access when prompted. YAANIQ shows the nearest matches first within 10 km, or reuses a radius you already selected. Change the radius to 1, 2, 5, 10, 25 or 50 km. A blue dot on the street map shows your approximate position when there are results. If you're outside the demo area or prefer manual search, choose a Pune neighbourhood in **More filters**.
 
 YAANIQ rounds your coordinates to three decimal places and calculates straight-line distances in the browser. The app keeps the reading in memory while you explore. **Clear location**, **Reset**, switching to a manual centre, leaving Explore or signing out discards it. To get a fresh reading, clear the previous one and select **Use my location** again. The browser controls its own location permission. See [browser geolocation requirements](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation/getCurrentPosition).
 
@@ -150,7 +154,7 @@ The demo keeps selections for up to 24 hours. The restricted view closes after a
 
 The default server uses SQLite. The [Phase 3 HTTP and browser checks](docs/TESTING_STRATEGY.md#phase-3-http-and-browser-regression) run FastAPI against a disposable PostgreSQL/PostGIS service with generated accounts and listings. They leave the local demo database untouched.
 
-After the Python setup above, start Docker Desktop or Docker Engine with Compose. Run this block in Bash or Zsh from the repository root. Each launch creates a separate database with a fresh [PostgreSQL v7 schema](docs/DATABASE_DESIGN.md#phase-4-report-storage). Ctrl+C stops the server and removes the trial service and its data.
+After the Python setup above, start Docker Desktop or Docker Engine with Compose. Run this block in Bash or Zsh from the repository root. Each launch creates a separate database with a fresh [PostgreSQL v8 schema](docs/DATABASE_DESIGN.md#phase-4-report-storage). Ctrl+C stops the server and removes the trial service and its data.
 
 ```sh
 .venv/bin/python -m pip install -r backend/postgres-requirements.txt

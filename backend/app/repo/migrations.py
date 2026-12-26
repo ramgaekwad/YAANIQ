@@ -9,7 +9,7 @@ import tempfile
 from ..core.clock import read_clock
 from ..services.booking_rules import TRANSITIONS, slot_instants
 
-VERSION = 7
+VERSION = 8
 REVIEW_TABLES = (
     "evidence_grants",
     "listing_reviews",
@@ -147,6 +147,8 @@ def validate_schema(db, version=VERSION):
                 "protect_review_DELETE",
             }
         )
+    if version >= 8:
+        required.add("station_photos")
     present = {r[0] for r in db.execute("SELECT name FROM sqlite_master")}
     if not required <= present:
         raise ValueError("Incomplete marketplace schema")
@@ -160,7 +162,7 @@ def upgrade(db, path, clock, baseline):
     if version == VERSION:
         validate_schema(db)
         return
-    if version not in (0, 1, 2, 3, 4, 5, 6):
+    if version not in (0, 1, 2, 3, 4, 5, 6, 7):
         raise ValueError("Unsupported marketplace schema")
     now = read_clock(clock)
     tables = {
@@ -188,11 +190,13 @@ def upgrade(db, path, clock, baseline):
     validate_schema(db, max(version, 4))
     if version < 6:
         install_cases(db, version)
-    validate_schema(db, 6)
-    statements(db, Path(__file__).with_name("0007_reviews.sql").read_text())
-    for op in ("UPDATE", "DELETE"):
-        db.execute(f"""CREATE TRIGGER protect_review_{op} BEFORE {op} ON review_events
-            BEGIN SELECT RAISE(ABORT,'immutable review history'); END""")
+    if version < 7:
+        validate_schema(db, 6)
+        statements(db, Path(__file__).with_name("0007_reviews.sql").read_text())
+        for op in ("UPDATE", "DELETE"):
+            db.execute(f"""CREATE TRIGGER protect_review_{op} BEFORE {op} ON review_events
+                BEGIN SELECT RAISE(ABORT,'immutable review history'); END""")
+    statements(db, Path(__file__).with_name("0008_photos.sql").read_text())
     validate_schema(db)
     db.execute(f"PRAGMA user_version={VERSION}")
 

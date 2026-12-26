@@ -152,7 +152,7 @@ def test_import_and_restore(tmp_path, monkeypatch):
         target = "trial_" + uuid4().hex
         sql("\n".join(import_script(read_snapshot(path), target, runtime=True)))
         prefix = f"SET search_path TO {target},public; SET TIME ZONE 'Asia/Kolkata';"
-        assert sql(prefix + "SELECT version FROM schema_version") == "7"
+        assert sql(prefix + "SELECT version FROM schema_version") == "8"
         # Compare every imported field, including bytea digests, event links and
         # receipts. Keep individual values out of failure output.
         queries = " UNION ALL ".join(

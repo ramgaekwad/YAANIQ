@@ -20,7 +20,12 @@ const instantMs = (dayIso, h) => Date.parse(dayIso + 'T00:00:00Z') + h * 3600000
 
 let clockOffset = 0
 let filters = {}, sort = '', slot = {}, hostTab = 'Overview', bookingTab = 'All'
-const photo = s => '/images/' + (s.kind === 'Public' ? 'parking' : ['courtyard', 'bungalow', 'parking'][s.area % 3]) + '.jpg'
+function photo(s) {
+  if (s.photo_revision) return '/api/stations/' + s.id + '/photo?v=' + encodeURIComponent(s.photo_revision)
+  const homes = ['terrace', 'garage', 'courtyard', 'garage', 'bungalow', 'terrace', 'garage', 'bungalow']
+  const name = s.kind === 'Public' ? ['parking', 'solar', 'plaza'][Math.floor(s.area / 3) % 3] : homes[s.area]
+  return '/images/' + (name || 'courtyard') + '.jpg'
+}
 let data, query = '', kind = 'All', plug = '', selected, toastTimer, page, pending = false
 let refreshSeq = 0, authEpoch = 0, refreshController = null, lastTrigger = null
 
@@ -211,7 +216,7 @@ function render() {
   suggestPlaces(searchBox, place => {
     clearNearby()
     query = searchBox.value = ''
-    nearby = {lon:place.point[0], lat:place.point[1], label:place.name, radius:Number(filters.radius) || 5}
+    nearby = {lon:place.point[0], lat:place.point[1], label:place.name, radius:Number(filters.radius) || defaultRadius}
     activateCentre()
   })
   $('#sort').onchange = e => { sort = e.target.value; results() }
@@ -389,7 +394,7 @@ function availableHours(s, day, duration) {
 
 function booking(s) {
   const specs = s.connectors.map(c => esc(c.plug) + ' · ' + c.kw + ' kW').join('<br>')
-  const details = `<img class="hero" src="${photo(s)}" alt="">${reviewBadge(s)}<p>${data.areas[s.area]} · ${s.kind} charger · Demo listing</p><div class="summary">${specs}<br>₹${s.price}/hr estimated<br>Default hours ${hour(s.opens)} – ${hour(s.closes)} IST${s.buffer_minutes ? ` · ${s.buffer_minutes} min turnaround buffer` : ''}</div>`
+  const details = `<img class="hero" src="${photo(s)}" alt="">${reviewBadge(s)}<p>${data.areas[s.area]} · ${s.kind} charger · Demo listing · ${s.photo_revision ? 'Host photo' : 'Illustrative photo'}</p><div class="summary">${specs}<br>₹${s.price}/hr estimated<br>Default hours ${hour(s.opens)} – ${hour(s.closes)} IST${s.buffer_minutes ? ` · ${s.buffer_minutes} min turnaround buffer` : ''}</div>`
   const title = esc(s.title + s.unitLabel)
   function show(content) {
     const directions = s.public_point && data.area_points ? '<details id="directions"><summary>Directions to demo area</summary></details>' : ''
@@ -462,10 +467,68 @@ function booking(s) {
   })
 }
 
+function bindStationPhoto(s) {
+  const input = $('#station-photo'), preview = $('#photo-preview'), remove = $('#remove-photo')
+  const error = $('dialog .error')
+  let value
+  function show(src) {
+    preview.hidden = remove.hidden = !src
+    if (src) preview.src = src
+    else preview.removeAttribute('src')
+  }
+  function reset(message = '') {
+    input.value = ''
+    value = undefined
+    error.textContent = message
+    show(s?.photo_revision ? photo(s) : '')
+  }
+  reset()
+  remove.onclick = () => {
+    reset()
+    if (s?.photo_revision) value = null
+    show('')
+  }
+  input.onchange = () => {
+    const file = input.files[0]
+    if (!file) return reset()
+    if (!['image/jpeg','image/png','image/webp'].includes(file.type) || file.size > 5 * 1024 ** 2)
+      return reset('Choose a JPEG, PNG or WebP up to 5 MB.')
+    value = undefined
+    const reader = new FileReader()
+    reader.onload = async () => {
+      const image = new Image()
+      image.src = reader.result
+      try {
+        await image.decode()
+        if (input.files[0] !== file) return
+        if (image.naturalWidth * image.naturalHeight > 20000000)
+          return reset('Choose a photo up to 20 megapixels.')
+        value = reader.result.split(',')[1]
+        show(reader.result)
+        error.textContent = ''
+      } catch {
+        if (input.files[0] === file) reset('Could not read this photo. Choose another.')
+      }
+    }
+    reader.onerror = () => { if (input.files[0] === file) reset('Could not read this photo.') }
+    reader.readAsDataURL(file)
+  }
+  return body => {
+    if (input.files.length && !value) throw Error('Please wait for the photo preview.')
+    if (value !== undefined) body.photo = value
+  }
+}
+
 function stationFormFields(s = null) {
   const areaOpts = data.areas.map((a, i) => [i, a])
   const bufferVal = s ? (s.buffer_minutes || 0) : 0
   return `<label>Listing name<input name="title" autocomplete="off" placeholder="Fictional name only" required minlength="3" maxlength="50" value="${esc(s ? s.title : '')}"></label>
+  <div class="photo-field">
+    <label>Station photo (optional)<input id="station-photo" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="photo-help"></label>
+    <small id="photo-help">Public on your listing. Use a demo photo without faces, plates or addresses. JPEG, PNG or WebP · 5 MB max.</small>
+    <img id="photo-preview" alt="Station photo preview" hidden>
+    <button type="button" id="remove-photo" hidden>Remove photo</button>
+  </div>
   <label>Neighbourhood<select name="area">${options(areaOpts, s ? s.area : 0)}</select></label>
   ${data.area_points ? '<details id="host-pin"><summary>Choose neighbourhood on map</summary></details>' : ''}
   <div class="pair"><label>Connector<select name="plug">${options([['Type 2', 'Type 2'], ['CCS2', 'CCS2']], s ? s.plug : 'Type 2')}</select></label>
@@ -479,7 +542,9 @@ function publish(trigger) {
   popup('List a home charger', `<p>Use fictional details only. Leave out street addresses.</p><form>${stationFormFields()}
   <button class="primary">Publish listing</button></form>`, trigger)
   bindHostPin()
+  const attach = bindStationPhoto()
   submit(async b => {
+    attach(b)
     for (const k of ['area', 'kw', 'price', 'opens', 'closes', 'buffer_minutes']) b[k] = +b[k]
     await api('stations', b)
     closeModal()
@@ -493,11 +558,13 @@ function editListing(s, trigger) {
   <label class="sched-closed reset-check"><input type="checkbox" name="reset_schedule"> Reset custom weekday hours to these defaults</label>
   <button class="primary">Save changes</button></form>`, trigger)
   bindHostPin()
+  const attach = bindStationPhoto(s)
   if (s.units && (s.units.length !== 1 || s.units[0].connectors.length !== 1)) {
     for (const name of ['plug','kw','buffer_minutes']) $('dialog form').elements[name].closest('label').hidden = true
   }
   submit(async b => {
     const patch = {}
+    attach(patch)
     if (b.title !== s.title) patch.title = b.title
     if (+b.area !== s.area) patch.area = +b.area
     if (b.plug !== s.plug) patch.plug = b.plug

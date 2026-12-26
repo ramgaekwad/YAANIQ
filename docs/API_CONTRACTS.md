@@ -16,8 +16,9 @@ Use JSON and the same browser session. Registration and login set the HttpOnly `
 | POST /api/account/login | name, password | 200 with user id and session cookie |
 | POST /api/logout | No body required | 200 and session revoked |
 | GET /api/market | No parameters | 200 with user, areas, area_points, now, stations (with schedule, blackouts, buffer_minutes), bookings, busy slots, notifications |
-| POST /api/stations | title, area, plug, kw, price, opens, closes, optional buffer_minutes | 201 with listing id |
-| PATCH /api/stations/{id} | Owner only; optional title, area, plug, kw, price, opens, closes, buffer_minutes, reset_schedule | 200 (existing quotes stay frozen; 409 if live bookings incompatible) |
+| GET /api/stations/{key}/photo | Same visibility as the listing, including owner access while paused | 200 JPEG or 404 |
+| POST /api/stations | title, area, plug, kw, price, opens, closes, optional buffer_minutes and photo | 201 with listing id |
+| PATCH /api/stations/{id} | Owner only; optional title, area, plug, kw, price, opens, closes, buffer_minutes, reset_schedule, photo | 200 (existing quotes stay frozen; 409 if live bookings incompatible) |
 | PUT /api/stations/{id}/schedule | Owner only; 7 unique weekdays (0–6) and explicit blackouts list | 200 (422 if incomplete; 409 if live bookings fall outside) |
 | DELETE /api/stations/{id} | Owner only; soft-delete when no live Requested/Confirmed/Active bookings | 200 (or 409 if live bookings exist) |
 | POST /api/stations/{id}/pause or /resume | Owner only; pause auto-declines pending Requested bookings | 200 |
@@ -218,3 +219,7 @@ Approval requires a prior inspection, a complete permission fixture and exact ag
 The [staging command](PILOT.md#try-the-browser-rehearsal) serves HTTPS on 127.0.0.1. It disables proxy header processing and access logs. It requires an exact same-origin Origin header for writes. Staging uses the separate `__Host-yaaniq_stage` cookie with Secure, HttpOnly, SameSite Strict and path /. The market response adds `staging: true` only in this mode. The browser uses that flag for the guide and local map. Server access checks operate independently of the flag.
 
 `GET /readyz` returns `ready`, `requests` and `server_errors`. It returns 200 when the database opens at the expected version, no undelivered alert has exhausted retries and the current worker has completed a successful cycle within ten seconds. Otherwise it returns 503. Counters are process-local and exclude the probe itself and requests rejected by the initial host, scheme or origin checks. No request or participant details are returned. The endpoint exists only in the rehearsal.
+
+## Station photos
+
+The optional `photo` field accepts a base64-encoded still JPEG, PNG or WebP without a data URL prefix. The decoded limit is 5 MiB and 20 million pixels. The server saves a metadata-free JPEG up to 1440 pixels per side. Omit the field on PATCH to keep the current photo, or send null to remove it. On `GET /api/market`, a non-null `photo_revision` identifies an attached photo. Fetch its bytes from the station photo route. Display photos are separate from private review evidence.

@@ -512,3 +512,26 @@ def test_postgres_unit_editor(profile, trial_repo, server, market_clock):
         other.click('[data-action="bookings/1/cancel"]', timeout=5000)
     expect(other.locator("#booking-1")).to_contain_text("Cancelled")
     expect(p.locator("#private-entrance")).to_have_count(0)
+
+
+def test_host_photo(profile):
+    from pathlib import Path
+
+    page = profile(390)
+    host = User(page, 390, "photohost")
+    host.visit("host")
+    host.activate("#publish")
+    host.fill("title", "Sun Court")
+    page.set_input_files("#station-photo", Path("web/images/terrace.jpg"))
+    expect(page.locator("#photo-preview")).to_be_visible()
+    fits(page)
+    host.save()
+    thumb = page.locator('article img[src*="/photo?"]')
+    expect(thumb).to_be_visible()
+    page.wait_for_function(
+        """() => document.querySelector('article img[src*="/photo?"]')?.naturalWidth > 0"""
+    )
+    host.activate("[data-edit]")
+    page.click("#remove-photo")
+    host.save()
+    expect(thumb).to_have_count(0)

@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta
 import sqlite3
 from typing import Literal
 from uuid import UUID
+from ..services import photos
 from ..services.units import SiteDay
 from ..services.location_privacy import private_title, public_title
 
@@ -13,7 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import visits, discovery, inventory, moderation, reviews
 from ..repo import reviews as review_store
 from ..repo.moderation import booking_reports, roles, owner_holds, held, revise
-from ..core.clock import Clock
+from ..core.clock import Clock, read_clock
 from ..core.config import (
     AREAS,
     DEMO_HOST_NAME,
@@ -43,6 +44,7 @@ class Account(BaseModel):
 
 
 class StationCreate(Payload):
+    photo: str | None = Field(None, max_length=6990508)
     units: list[inventory.UnitSpec] | None = Field(None, min_length=1, max_length=16)
     title: str = Field(min_length=3, max_length=50)
     area: int = Field(ge=0, lt=len(AREAS))
@@ -55,6 +57,7 @@ class StationCreate(Payload):
 
 
 class StationUpdate(Payload):
+    photo: str | None = Field(None, max_length=6990508)
     title: str | None = Field(None, min_length=3, max_length=50)
     area: int | None = Field(None, ge=0, lt=len(AREAS))
     plug: Literal["Type 2", "CCS2"] | None = None
@@ -268,7 +271,9 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
             )
             station_rows = db.execute(
                 """SELECT id, title, area, plug, kw, price, kind, opens, closes,
-                          enabled, instant, buffer_minutes, CASE WHEN owner=? THEN 1 ELSE 0 END AS mine
+                          enabled, instant, buffer_minutes,
+                          (SELECT revision FROM station_photos WHERE station=stations.id) AS photo_revision,
+                          CASE WHEN owner=? THEN 1 ELSE 0 END AS mine
                    FROM stations
                    WHERE archived=0 AND (owner=? OR (enabled=1 AND NOT EXISTS (
                        SELECT 1 FROM listing_holds h WHERE h.station=stations.id AND h.released_at IS NULL)))""",
@@ -436,6 +441,8 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     data.buffer_minutes,
                 ),
             ).fetchone()[0]
+            if data.photo is not None:
+                photos.save(db, key, data.photo)
             if data.units is not None:
                 inventory.save_layout(db, key, data.units)
             for wd in range(7):
@@ -447,10 +454,32 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                 )
             return {"id": key}
 
+    @router.get("/api/stations/{key}/photo")
+    def read_photo(key: int, request: Request):
+        # Serving gallery thumbnails should not acquire a write lock per image.
+        with repo.connect() as db:
+            uid = _require_user(repo, db, request, read_clock(clock), required=False)
+            row = db.execute(
+                """SELECT p.jpeg FROM station_photos p JOIN stations s ON s.id=p.station
+                   WHERE p.station=? AND s.archived=0 AND (s.owner=? OR (s.enabled=1
+                   AND NOT EXISTS (SELECT 1 FROM listing_holds h WHERE h.station=s.id AND h.released_at IS NULL)))""",
+                (key, uid),
+            ).fetchone()
+            if not row:
+                raise HTTPException(404, "Photo unavailable.")
+            return Response(
+                bytes(row[0]),
+                media_type="image/jpeg",
+                headers={
+                    "Cache-Control": "private, no-store",
+                    "X-Content-Type-Options": "nosniff",
+                },
+            )
+
     @router.patch("/api/stations/{key}")
     def edit_station(key: int, data: StationUpdate, request: Request):
         _check_title(data.title)
-        raw_updates = data.model_dump(exclude_none=True)
+        raw_updates = data.model_dump(exclude_none=True, exclude={"photo"})
         reset_schedule = bool(raw_updates.pop("reset_schedule", False))
 
         with repo.connect_with_expiry(clock, station=key) as (db, now):
@@ -522,7 +551,14 @@ def build_router(repo: MarketRepo, clock: Clock) -> APIRouter:
                     f"Cannot update listing: {affected} live booking(s) would be affected.",
                 )
 
-            if reset_schedule or any(station[k] != v for k, v in raw_updates.items()):
+            changed_photo = "photo" in data.model_fields_set
+            if changed_photo:
+                photos.save(db, key, data.photo)
+            if (
+                changed_photo
+                or reset_schedule
+                or any(station[k] != v for k, v in raw_updates.items())
+            ):
                 revise(db, key, now)
             if raw_updates:
                 if raw_updates.get("area", station["area"]) != station["area"]:

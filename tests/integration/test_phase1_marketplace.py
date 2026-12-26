@@ -833,3 +833,63 @@ def test_legacy_private_title_hidden_from_listings_bookings_and_alerts(env):
         assert response.headers["Cache-Control"] == "no-store"
         assert legacy not in response.text
         assert "Demo charger" in response.text
+
+
+def test_station_photo(env):
+    from base64 import b64encode
+    from io import BytesIO
+    from PIL import Image
+
+    client, _, _ = env
+    host = register(client, "photohost")
+    other = register(client, "otherhost")
+
+    def picture(color):
+        stream = BytesIO()
+        img = Image.new("RGB", (96, 60), color)
+        exif = Image.Exif()
+        exif[270] = "private metadata"
+        img.save(stream, "JPEG", exif=exif)
+        return b64encode(stream.getvalue()).decode()
+
+    station = dict(
+        title="Photo Court", area=1, plug="Type 2", kw=7.4, price=60, opens=8, closes=20
+    )
+    assert (
+        client.post(
+            "/api/stations", headers=host, json=dict(station, photo="not a photo")
+        ).status_code
+        == 422
+    )
+    res = client.post(
+        "/api/stations", headers=host, json=dict(station, photo=picture("blue"))
+    )
+    assert res.status_code == 201
+    key = res.json()["id"]
+    path = f"/api/stations/{key}"
+    url = path + "/photo"
+
+    def revision():
+        return next(
+            s["photo_revision"]
+            for s in client.get("/api/market").json()["stations"]
+            if s["id"] == key
+        )
+
+    original = revision()
+    photo = client.get(url)
+    assert photo.headers["content-type"] == "image/jpeg"
+    assert not Image.open(BytesIO(photo.content)).getexif()
+    assert client.patch(path, headers=other, json={"photo": None}).status_code == 404
+    assert client.patch(path, headers=host, json={"price": 72}).status_code == 200
+    assert revision() == original
+    assert (
+        client.patch(path, headers=host, json={"photo": picture("red")}).status_code
+        == 200
+    )
+    assert revision() != original and client.get(url).content != photo.content
+    assert client.post(path + "/pause", headers=host).status_code == 200
+    assert client.get(url).status_code == 404
+    assert client.get(url, headers=host).status_code == 200
+    assert client.patch(path, headers=host, json={"photo": None}).status_code == 200
+    assert client.get(url, headers=host).status_code == 404

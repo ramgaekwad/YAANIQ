@@ -15,7 +15,7 @@ from .import_v4 import import_script, read_snapshot
 
 
 def prepare_trial(dsn, schema, source):
-    """Create an isolated runtime from a read-only SQLite v4 through v7 snapshot."""
+    """Create an isolated runtime from a read-only SQLite v4 through v8 snapshot."""
     with psycopg.connect(dsn, autocommit=True) as conn:
         for stmt in import_script(read_snapshot(source), schema, runtime=True):
             conn.execute(stmt)
@@ -149,8 +149,8 @@ class PostgresRepo(MarketRepo):
 
     def init_schema(self, clock):
         with self.connect() as db:
-            if db.execute("SELECT version FROM schema_version").fetchone()[0] != 7:
-                raise RuntimeError("Expected marketplace schema v7")
+            if db.execute("SELECT version FROM schema_version").fetchone()[0] != 8:
+                raise RuntimeError("Expected marketplace schema v8")
 
     @contextmanager
     def discovery_snapshot(self, clock):

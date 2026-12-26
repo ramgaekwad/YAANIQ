@@ -335,6 +335,7 @@ def test_v6_upgrade_keeps_old_listings_unreviewed(tmp_path):
     repo = MarketRepo(tmp_path / "earlier.db")
     repo.init_schema()
     with repo.connect(write=True) as db:
+        db.execute("DROP TABLE station_photos")
         for table in reversed(REVIEW_TABLES):
             db.execute(f"DROP TABLE {table}")
         db.execute("PRAGMA user_version=6")

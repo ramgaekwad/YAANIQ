@@ -68,7 +68,7 @@ The [readiness probe](API_CONTRACTS.md#phase-5-local-https) checks the worker, d
 
 ## Recovery of an isolated backup
 
-The interactive server is intentionally disposable. Use the automated recovery drill above to exercise rollback. For a separate, known v7 **fictional** SQLite snapshot, stop writers and preserve the original database and any WAL/SHM files. Follow the [database recovery instructions](DATABASE_DESIGN.md#recover-a-demo-snapshot) with a new destination.
+The interactive server is intentionally disposable. Use the automated recovery drill above to exercise rollback. For a separate, known v8 **fictional** SQLite snapshot, stop writers and preserve the original database and any WAL/SHM files. Follow the [database recovery instructions](DATABASE_DESIGN.md#recover-a-demo-snapshot) with a new destination.
 
 ```sh
 .venv/bin/python -B -m backend.app.restore_reviews --reset-access /private/path/snapshot.sqlite3 /private/path/recovered.sqlite3

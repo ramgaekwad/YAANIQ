@@ -1,4 +1,4 @@
-"""Read a disposable v4 through v7 snapshot and project its rows into the assessment schema."""
+"""Read a disposable v4 through v8 snapshot and project its rows into the assessment schema."""
 
 from contextlib import closing
 from pathlib import Path
@@ -34,8 +34,8 @@ def read_snapshot(path: Path):
         db.row_factory = sqlite3.Row
         db.execute("BEGIN")
         version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (4, 5, 6, 7):
-            raise ValueError("Expected SQLite v4 through v7")
+        if version not in (4, 5, 6, 7, 8):
+            raise ValueError("Expected SQLite v4 through v8")
         validate_schema(db, version)
         tables = TABLES
         if version >= 5:
@@ -44,6 +44,8 @@ def read_snapshot(path: Path):
             tables += HOLD_TABLES
         if version >= 7:
             tables += REVIEW_TABLES
+        if version >= 8:
+            tables += ("station_photos",)
         # A trial is a new environment. Never export restricted evidence.
         rows = {
             table: []
@@ -114,12 +116,14 @@ def import_script(rows, schema, *, runtime=False):
         raise ValueError("Incomplete review snapshot")
     yield (shared / "0006_cases.sql").read_text()
     yield (shared / "0007_reviews.sql").read_text()
+    yield (shared / "0008_photos.sql").read_text()
     for table, records in rows.items():
         if table not in (
             *TABLES,
             *CASE_TABLES,
             *HOLD_TABLES,
             *REVIEW_TABLES,
+            "station_photos",
             "units",
             "connectors",
         ):
@@ -152,5 +156,5 @@ def import_script(rows, schema, *, runtime=False):
         yield Path(__file__).with_name("0005_cases.sql").read_text()
         yield """CREATE TRIGGER protect_review BEFORE UPDATE OR DELETE OR TRUNCATE ON review_events
               FOR EACH STATEMENT EXECUTE FUNCTION immutable_history();
-              UPDATE schema_version SET version=7;"""
+              UPDATE schema_version SET version=8;"""
     yield "COMMIT;"

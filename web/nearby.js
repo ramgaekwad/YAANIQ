@@ -1,6 +1,7 @@
 // One permission-triggered fix per search. Never put device coordinates in
 // discovery parameters, storage, URLs, or a remote map source.
-const searchRadii = [1, 2, 5, 10, 25].map(km => [km, km + ' km'])
+const defaultRadius = 10
+const searchRadii = [1, 2, 5, 10, 25, 50].map(km => [km, km + ' km'])
 let nearby = null, locating = false, locationError = '', locationEpoch = 0
 
 function clearNearby() {
@@ -83,7 +84,7 @@ function toggleNearby() {
       locating = false
       nearby = {
         lat: +latitude.toFixed(3), lon: +longitude.toFixed(3),
-        accuracy, radius: Number(filters.radius) || 5
+        accuracy, radius: Number(filters.radius) || defaultRadius
       }
       activateCentre()
     }, fail, {enableHighAccuracy:false, maximumAge:0, timeout:10000})

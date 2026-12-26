@@ -4,7 +4,7 @@
 
 [SQLite upgrades](#upgrade-and-recovery) · [Report storage](#phase-4-report-storage) · [Evidence](#fictional-listing-review-data) · [Backup recovery](#recover-a-demo-snapshot) · [PostGIS trial](#phase-3-assessment--yaaniq-301-and-302)
 
-## SQLite schema version 7
+## SQLite schema version 8
 
 The local database is `market.sqlite3`. First startup applies the baseline and visit migrations. Subsequent starts verify the schema and reconcile due bookings. Each station represents one reservable resource. Use fictional data.
 
@@ -14,6 +14,7 @@ The local database is `market.sqlite3`. First startup applies the baseline and v
 | sessions | token, uid, expires | SHA-256 token digest, user and absolute Unix expiry. Valid only while server time is below expiry |
 | stations | id, owner, title, area, plug, kw, price, kind, opens, closes, enabled, instant, buffer_minutes, archived | One listing with daily hours, area index and integer INR per hour |
 | bookings | id, driver, station, day, start_hour, end_hour, amount, status, snap_title, snap_area, snap_plug, snap_kw, snap_price | Reservation with original terms and whole-INR estimate |
+| station_photos | station, revision, jpeg | One optional normalized image per listing. Backups and trial imports include these photos. |
 | station_schedules | station_id, weekday, opens, closes, closed, overridden | Weekly hours and inheritance |
 | station_blackouts | station_id, day | Dates unavailable for booking |
 | notifications | id, user_id, booking_id, message, created_at, read_at, event_id | Per-account inbox |
@@ -46,7 +47,7 @@ A writer takes the SQLite lock before reading the injected clock. Startup and li
 2. For existing recognized older databases, the SQLite backup API creates a restricted sibling file named like `market.sqlite3.<timestamp>.<random>.bak`. A temporary in-memory restore must pass integrity and foreign key checks and match the source SQL dump. Keep the backup until the upgrade has been verified.
 3. Version zero runs the additive baseline repairs, including the legacy system-account collision safeguard. Version one proceeds directly to [0002](../backend/app/repo/0002_visits.sql). SQLite renames both hour columns in place, preserving foreign keys, IDs, frozen estimates and snapshot values. Each prior booking receives one baseline event without synthetic visit times or new alerts.
 4. [Version three](../backend/app/repo/0003_integrity.sql) adds guards in place. An existing version two database skips the baseline and visit migrations. Confirmed and Active reservations on one station and IST day must have disjoint scheduled intervals. Adjacent hours are legal. The service also checks cross-day buffers, actual release time and overdue occupancy. New events must match their source state and participant identity. Notification inserts must match the linked event's booking.
-5. [Version four](../backend/app/repo/0004_arrivals.sql) adds arrival codes and visit receipts. All pending steps run in one transaction. An existing reservation collision aborts the upgrade for manual review, preserving both bookings. Failure rolls back schema, data and version together. [Version five](#phase-4-report-storage) adds staff grants and reports. Version six adds independent holds and inbox delivery. [Version seven](#fictional-listing-review-data) adds evidence review. Restarting at version seven validates the required objects and skips seeding and backfill. Startup reconciles overdue bookings separately after a successful migration.
+5. [Version four](../backend/app/repo/0004_arrivals.sql) adds arrival codes and visit receipts. All pending steps run in one transaction. An existing reservation collision aborts the upgrade for manual review, preserving both bookings. Failure rolls back schema, data and version together. [Version five](#phase-4-report-storage) adds staff grants and reports. Version six adds independent holds and inbox delivery. [Version seven](#fictional-listing-review-data) adds evidence review. [Version eight](../backend/app/repo/0008_photos.sql) stores listing photos. Restarting at version eight validates the required objects and skips seeding and backfill. Startup reconciles overdue bookings separately after a successful migration.
 6. For recovery, stop writers, preserve the failed database and any WAL/SHM files, and follow the [snapshot restore procedure](#recover-a-demo-snapshot) on a clean path with compatible application code. Run PRAGMA integrity_check and foreign_key_check, compare IDs, counts, quotes and inbox flags and rehearse startup on a copy. Reconcile any post-upgrade writes before switching. Never point Phase 1 SQL at version two or later.
 
 The [PostgreSQL trial](#phase-3-assessment--yaaniq-301-and-302) uses the [implemented unit constraints](../backend/app/repo/postgres/0001_units.sql). Before switching stores, compare booking statuses, historical quotes and calendar boundaries against a verified SQLite backup. Rehearse rollback with independent connections.
@@ -65,7 +66,7 @@ The [PostgreSQL trial](#phase-3-assessment--yaaniq-301-and-302) uses the [implem
 | listing_holds | A separate row per suspended case records the station, reason, original and submitted revisions and release time. An active row prevents new reservations regardless of owner pause state. |
 | moderation_deliveries | Each moderation event, account and channel has one delivery. The inbox insert and its notification ID commit together. |
 
-The [backfill](../backend/app/repo/backfill_reports.sql) creates one case per historical visit report without replaying alerts. The [trial importer](../backend/app/repo/postgres/import_v4.py) accepts validated v4 through v7 snapshots. It preserves existing moderation data or runs the backfill on v4 data, then installs [PostgreSQL audit protection](../backend/app/repo/postgres/0005_cases.sql). Recreate disposable older trials from their source. SQLite remains the default.
+The [backfill](../backend/app/repo/backfill_reports.sql) creates one case per historical visit report without replaying alerts. The [trial importer](../backend/app/repo/postgres/import_v4.py) accepts validated v4 through v8 snapshots. It preserves existing moderation data or runs the backfill on v4 data, then installs [PostgreSQL audit protection](../backend/app/repo/postgres/0005_cases.sql). Recreate disposable older trials from their source. SQLite remains the default.
 
 The [inbox worker](../backend/app/repo/deliveries.py) checks for pending work every two seconds. It retries failed transactions after 1, 2, 4 and 8 seconds. The fifth failure requires [manual requeue](../README.md#try-the-phase-4-report-queue). A pending decision blocks later decisions for the same case and recipient so older outcomes cannot overtake newer ones. Other recipients and cases continue independently.
 
@@ -87,7 +88,7 @@ The testable default lifetime is 86,400 seconds from submission. Set `review_lif
 
 ## Recover a demo snapshot
 
-An older backup cannot show which submissions were withdrawn afterward. For a current v7 SQLite backup, use the [recovery command](../backend/app/restore_reviews.py) before serving a restored copy. The destination must be new. Replace the example paths with private local paths outside source control.
+An older backup cannot show which submissions were withdrawn afterward. For a current v8 SQLite backup, use the [recovery command](../backend/app/restore_reviews.py) before serving a restored copy. The destination must be new. Replace the example paths with private local paths outside source control.
 
 ```sh
 .venv/bin/python -m backend.app.restore_reviews /private/path/snapshot.sqlite3 /private/path/recovered.sqlite3
@@ -107,13 +108,13 @@ Only fictional fixtures are supported. Agree on retention, deletion, role access
 
 The isolated target uses a station → unit → connector hierarchy. Keep integer station and booking IDs. Use stable UUIDs for units and connectors, with composite foreign keys enforcing that a selection belongs to its parent. Copy station schedules, rate and host membership at station scope. Move turnaround and mutual exclusion to the unit. Keep snapshots independent of subsequent rate edits.
 
-The first importer targets a disposable assessment database only. Mint deterministic UUIDs for the single legacy unit and connector on each SQLite v4–v7 station. Retain the legacy status spelling during import and derive timezone-aware half-open intervals from IST day and hours. No precise locations can be inferred from the SQLite area index. Keep public geography nullable until neighbourhood data has been reviewed.
+The first importer targets a disposable assessment database only. Mint deterministic UUIDs for the single legacy unit and connector on each SQLite v4–v8 station. Retain the legacy status spelling during import and derive timezone-aware half-open intervals from IST day and hours. No precise locations can be inferred from the SQLite area index. Keep public geography nullable until neighbourhood data has been reviewed.
 
 [Shared fixture](phase3_examples.json) station 301 has two independent units. T11 must reject a booking through a second connector on occupied A while allowing the same interval on B. T09 checks matching available unit IDs. T10 checks that only neighbourhood-level fields reach the public response. See the [remaining release checks](PILOT.md#remaining-release-checks) for the disclosure and cutover gates.
 
 ### YAANIQ-303 · Optional PostgreSQL runtime
 
-[prepare_trial](../backend/app/repo/postgres/runtime.py) imports a read-only v4–v7 snapshot into a new `trial_*` schema and applies [runtime migration 0002](../backend/app/repo/postgres/0002_runtime.sql) before committing. It returns a repository for `create_market_app(repo=repo)`. The default application still uses SQLite. The test setup uses a temporary database per Compose service and a separate schema per test.
+[prepare_trial](../backend/app/repo/postgres/runtime.py) imports a read-only v4–v8 snapshot into a new `trial_*` schema and applies [runtime migration 0002](../backend/app/repo/postgres/0002_runtime.sql) before committing. It returns a repository for `create_market_app(repo=repo)`. The default application still uses SQLite. The test setup uses a temporary database per Compose service and a separate schema per test.
 
 - PostgreSQL keeps canonical booking instants. The calendar view projects IST days and hours, including hour 24. Identity sequences start after imported IDs. The default form creates a unit and connector with the listing. The legacy form cannot modify connector specs on a multi-connector site.
 - Booking and visit commands lock the selected unit before sampling the server clock. Commands for an existing booking also serialize participant limits. Station edits lock the site's units in UUID order. Whole-market reconciliation limits its unit locks to those with Requested, Confirmed or Active bookings. Discovery uses a separate read-only snapshot.
