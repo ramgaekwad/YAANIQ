@@ -3,13 +3,13 @@ repos:
     hooks:
       - id: market-lint
         name: market-lint
-        entry: ruff check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
+        entry: ruff check backend tests
         language: system
         pass_filenames: false
         always_run: true
       - id: market-format
         name: market-format
-        entry: ruff format --check backend/app backend/market.py tests/unit tests/integration tests/browser tests/test_market.py
+        entry: ruff format --check backend tests
         language: system
         pass_filenames: false
         always_run: true

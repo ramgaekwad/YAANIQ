@@ -1,0 +1,157 @@
+/* Shared navigation and keyboard states */
+header {gap:14px}
+.brand {letter-spacing:-.045em;gap:6px}
+.brand img {height:42px;width:42px}
+nav {gap:clamp(14px,2.2vw,36px)}
+nav a {font-size:14px}
+nav a[aria-label] {display:block;align-content:center}
+#account {max-width:min(20vw,210px);white-space:nowrap}
+:focus-visible, .search:focus-within {outline:3px solid #08786b;outline-offset:3px}
+.search input:focus-visible {outline:none}
+h1[tabindex="-1"]:focus, .top[tabindex="-1"]:focus {outline:none}
+.skip:focus {z-index:30}
+#toast {width:max-content;max-width:calc(100% - 28px);text-align:center;overflow-wrap:anywhere}
+#toast:empty {display:none}
+.loading {margin:auto;display:flex;align-items:center;justify-content:center;min-height:180px}
+.loading::before,button[aria-busy=true]::before,#list[aria-busy=true]::before {
+  content:"";display:inline-block;width:14px;height:14px;vertical-align:middle;margin-right:9px;
+  border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:turn .8s linear infinite
+}
+@keyframes turn {to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce) {
+  .loading::before,button[aria-busy=true]::before,#list[aria-busy=true]::before {animation:none}
+}
+
+/* Welcome */
+main[data-page=home] {display:block;height:auto;width:min(94%,1500px);margin:24px auto 56px}
+.intro {isolation:isolate;position:relative;overflow:hidden;border-radius:28px;background:#062328;color:white}
+.intro img,.intro::before {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:68% center;z-index:-2}
+.intro::before {content:"";z-index:-1;background:linear-gradient(90deg,#041f24f5,#041f24c9 32%,#041f2400 73%)}
+.intro-copy {padding:clamp(44px,5.2vw,86px) 5%}
+.eyebrow,.home-actions,.home-actions a,[data-symbol] {display:flex;align-items:center}
+.eyebrow {gap:8px;color:#a4f4dd;text-transform:uppercase;font-size:12px;letter-spacing:.13em;font-weight:700}
+.intro h1 {font-size:clamp(46px,5.2vw,84px);line-height:1.04;letter-spacing:-.055em;margin:22px 0 18px}
+.intro em {color:#6cf2d1;font-style:normal}
+.intro p {color:#f2f9f8;font-size:clamp(16px,1.35vw,20px);max-width:min(44%,465px);margin:0}
+.intro small {position:absolute;bottom:14px;right:18px;background:#061a21c9;border-radius:6px;color:white;font-size:11px;padding:4px 8px;margin:0}
+.home-actions {gap:12px;margin-top:30px;flex-wrap:wrap}
+.home-actions a {min-height:50px;border-radius:12px;gap:10px;justify-content:center;font-weight:700;padding:0 20px}
+.home-actions a.primary {margin:0;background:#50ebc7;color:#062328}
+.home-actions a+a {border:1px solid #ffffffaa;background:#06232899}
+.home-actions a:hover {color:#062328;background:white}
+.home-actions a:focus-visible {outline-color:white}
+.steps,.questions {margin:clamp(32px,4vw,64px) 3% 0}
+.steps h2,.questions h2 {font-size:clamp(25px,2.25vw,36px);letter-spacing:-.04em;margin:0 0 24px}
+.steps ol {display:grid;grid-template-columns:repeat(3,1fr);padding:0;list-style:none;gap:4%;margin:0}
+.steps li {display:flex;gap:16px}
+.steps [data-symbol] {background:#d9f3eb;color:#00685d;border-radius:15px;width:48px;height:48px;justify-content:center;flex:none}
+.steps .icon {width:24px;height:24px}
+.steps h3 {margin:0 0 6px;font-size:18px;letter-spacing:-.02em}
+.steps p,.questions p {margin:0;line-height:1.6;max-width:60ch}
+.questions {border-top:1px solid var(--line);padding-top:38px;display:grid;grid-template-columns:1fr 2fr;gap:8%}
+.questions h2 {margin-bottom:12px}
+.questions details {border-bottom:1px solid var(--line);padding:0;margin:0}
+.questions summary {list-style:none;cursor:pointer;font-size:17px;font-weight:650;display:flex;justify-content:space-between;padding:17px 0;gap:12px}
+.questions summary::-webkit-details-marker {display:none}
+.questions summary::after {content:"+";color:var(--green);font-size:22px;line-height:1}
+.questions details[open] summary::after {content:"−"}
+.questions details p {margin-bottom:19px}
+.questions a,.blank a {color:#006457;text-decoration:underline;font-weight:650}
+
+/* Directory, listing details and account views */
+.spot {border-radius:16px;gap:14px;padding:14px;line-height:1.35}
+.spot .detail strong {display:block;font-size:16px;line-height:1.28}
+.spot small {line-height:1.4;margin:5px 0 8px}
+.spot .price {align-self:stretch;display:flex;flex-direction:column;align-items:flex-end}
+.spot .price span {margin-top:auto;display:flex}
+.thumb {width:clamp(78px,7vw,108px);aspect-ratio:4/5;flex:none;object-fit:cover;border-radius:12px;background:#e3efed}
+.preview img {aspect-ratio:1}
+.hero {height:auto;aspect-ratio:16/9;object-position:center 48%;background:#eff3f8}
+.hero[src^="/api/"] {object-fit:contain}
+.thumb[src*="garage.jpg"] {object-position:70% center}
+.thumb[src*="terrace.jpg"],.thumb[src*="solar.jpg"] {object-position:35% center}
+#list[aria-busy=true]::before {margin:8px 12px;color:var(--green)}
+#list[aria-busy=true] .spot {opacity:.65}
+.empty,.blank {padding:22px 16px;border:1px dashed #b7cbcf;border-radius:16px;background:white;line-height:1.6}
+.empty button {display:block;margin:14px auto 0;color:var(--green)}
+.dash {margin:20px auto;max-height:calc(100% - 40px)}
+.dash h2 {margin-top:22px}
+.dash .tabs button, .actions button, .dash article button {min-height:40px}
+.dash article {padding:18px;gap:14px;border-radius:16px}
+.dash article p {font-size:14px;line-height:1.6}
+.dash article .actions {gap:8px;flex-wrap:wrap}
+.dash article[id^="booking-"] strong {display:block}
+.dash-bar {gap:12px;flex-wrap:wrap}
+.dash-bar h1 {margin:12px 0}
+#dialog-title {padding-right:24px}
+dialog {max-height:92dvh}
+dialog .error:not(:empty) {background:#fff0ed;padding:12px;color:#922814;border-radius:10px}
+@media(max-width:980px) {
+  nav a {font-size:13px}
+  nav {gap:12px}
+  #account {padding-inline:14px;max-width:15vw}
+  .steps li {display:block}
+  .steps h3 {margin-top:12px}
+  .intro p {max-width:47%}
+  .intro::before {background:linear-gradient(90deg,#041f24fa,#041f24cc 40%,transparent 86%)}
+  .home-actions a {padding-inline:14px;font-size:14px}
+}
+@media(max-width:850px) {
+  nav a {font-size:12px}
+  .brand img {width:34px;height:34px}
+  .dash article .actions {flex-basis:100%;max-width:100%;justify-content:flex-start}
+}
+@media(max-width:720px) {
+  header {gap:0;padding-inline:14px}
+  nav {gap:4px;justify-content:space-between}
+  nav a[aria-label] span {display:none}
+  nav a[href="#bookings"] {text-transform:capitalize}
+  #nav-alerts {gap:3px}
+  nav .badge {padding-inline:5px}
+  nav a {font-size:12px;line-height:1.2;min-height:44px}
+  #account {max-width:41vw}
+  main[data-page=home] {width:auto;margin:12px 12px 40px}
+  .intro {border-radius:21px;padding-top:clamp(150px,50vw,275px)}
+  .intro img {height:clamp(195px,65vw,345px);object-position:85% center}
+  .intro::before {background:linear-gradient(transparent 60%,#062328 99%);height:clamp(195px,65vw,345px)}
+  .intro small {top:12px;bottom:auto;right:12px}
+  .intro-copy {padding:16px 6% 26px}
+  .intro h1 {font-size:clamp(34px,9.7vw,52px);margin:14px 0}
+  .intro p {max-width:42ch;font-size:15px}
+  .home-actions {margin-top:22px;gap:8px}
+  .home-actions a {flex:1 1 126px;white-space:nowrap;padding:0 8px;gap:6px;font-size:13px;min-height:46px}
+  .steps ol,.questions {display:grid;grid-template-columns:1fr;gap:24px}
+  .steps li {display:flex}
+  .steps h3 {margin:0 0 5px}
+  .steps p,.questions p {font-size:14px}
+  .questions summary {font-size:16px}
+  .spot {padding:12px;gap:10px}
+  .spot .detail strong {font-size:15px}
+  .thumb {width:clamp(62px,19vw,88px)}
+  .price small {font-size:12px}
+  .dash {width:100%;height:auto;max-height:none;margin:8px auto}
+  .dash article {padding:14px;gap:10px}
+  .dash article div {min-width:0}
+  .metrics div {min-width:0;overflow-wrap:anywhere}
+  .filters button,.filters select {min-height:38px}
+  .tabs {gap:6px}
+}
+@media(max-width:355px) {
+  .home-actions a {flex-basis:100%}
+  .spot {gap:8px;padding:10px}
+  .thumb {width:54px}
+  .result-head {gap:5px}
+  .result-head h1 {font-size:18px}
+  #sort {padding:6px}
+}
+
+@media(max-width:720px) {
+  #map[data-mode=illustration] .zoom {display:flex;bottom:7px;right:7px}
+  #map[data-mode=illustration] .zoom button {height:38px;width:38px;border:0}
+  #map[data-mode=illustration] .zoom button+button {border-left:1px solid var(--line)}
+}
+.dash:has(#enter) {align-self:flex-start;max-width:560px;padding:clamp(20px,4vw,46px);margin:6vh auto;border:1px solid var(--line);background:white}
+.dash:has(#enter) .city {color:var(--green)}
+.dash:has(#enter) h1 {margin:14px 0 6px}
+.dash:has(#enter) p {margin:12px 0 6px}
+.dash:has(#enter) #enter {min-width:130px}

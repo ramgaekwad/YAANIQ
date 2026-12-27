@@ -1,6 +1,6 @@
 # YAANIQ — Product requirements and implementation
 
-**25 December 2026 · Local prototype · Phase 5 rehearsal**
+**27 December 2026 · Local prototype · Phase 5 rehearsal**
 
 ## Product brief
 
@@ -28,7 +28,7 @@ Drivers need a compatible connector, a usable time window and a cost estimate be
 | --- | --- | --- | --- |
 | R01 | 1 | Accounts and ownership | A user can host and drive. Only the owner manages a listing. Bookings are visible to participants. |
 | R02 | 1 | Discovery | Area, name, station type and connector filters update both list and pins. Public fixtures cannot be reserved. |
-| R03 | 1 | Host controls | Publish daily hours and an hourly price. Pause blocks new reservations and approvals. Resume restores discovery. |
+| R03 | 1 | Host controls | Publish daily hours and an hourly price. Preview, replace or remove an optional station photo. Pause blocks new reservations and approvals. Resume restores discovery. |
 | R04 | 1 | Reservations | Reject self-booking, invalid hours and overlapping confirmations. Allow adjacent slots when buffers permit. Cancellation frees the slot. |
 | R05 | All | Direct payment | Show an estimate only. No financial input, transfer, confirmation, refund or receipt is part of any transition. |
 | R06 | 2 | Expiry | Expire unaccepted requests at the start and unused confirmations at the end. Reject stale actions using the server clock on access. |
@@ -55,7 +55,7 @@ R01–R05 cover the local marketplace. R06–R08 have API and browser coverage. 
 | Charger details | Review connector, rated power, available windows and estimated price. | Keep the quote and request action together. Show time in IST and price in INR. |
 | My bookings | See the request, result and cancellation controls. | Show the booking status as text. Keep stale or conflicting state recoverable by refreshing availability. |
 | Host workspace | Publish or pause listings, set hours and handle requests. | Give the request queue and listing controls distinct sections. Keep controls focused on the selected listing. |
-| Landing and sign-in | Understand the product, explore or choose to host. | Use YAANIQ branding and a direct entry into Explore or Host. Public landing redesign is a design direction. |
+| Landing and sign-in | Understand the product, explore or choose to host. | Use YAANIQ branding and a direct entry into Explore or Host. The welcome page explains simulated visits and includes a booking and hosting FAQ. |
 | Visit and history | Check in, see elapsed time and review the visit. | Visit cards and dialogs use server timestamps and allowed actions. |
 
 The desktop interface adapts the YAANIQ Google Stitch designs. The current documented browser interface is HTML, CSS and JavaScript. Candidate redesign stack from Project Planning is React, TypeScript, Vite, Tailwind CSS and shadcn/ui. FastAPI remains the API layer. Confirm this stack before beginning a rewrite.
@@ -102,8 +102,8 @@ Measure request-to-confirmation rate, successful cross-account walkthroughs, rej
 | [Browser](../web/market.js) | HTML, CSS and JavaScript. Explore, My bookings, Host space and notifications. Five seeded homes confirm immediately. Three public stations are view-only. OpenFreeMap provides real streets with fictional charger locations. Local route previews stop at fictional neighbourhood points. Directions to homes remain disabled. |
 | [FastAPI](../backend/app/api/routes.py) | Cookie sessions, host schedules, blackout dates, booking requests, approval, cancellation, conflicts and expiry. |
 | [Visits](../backend/app/api/visits.py) | Role-specific actions, code issue and verification, completion, reporting, history and summary. Only attended host-created homes support check-in. |
-| [SQLite](DATABASE_DESIGN.md) | Accounts, listings, schedules, reservations, events, charging sessions, code digests and retry receipts. Migration 0004 adds arrival support. |
-| [Battery research](../ml_project/README.md) | Paused and isolated from the marketplace. |
+| [SQLite](DATABASE_DESIGN.md) | Accounts, listings, schedules, reservations, events, charging sessions, code digests and retry receipts. Migration 0004 adds arrival support. Migration 0008 adds optional station photos. |
+| Battery research | Paused and isolated from the marketplace. |
 
 See the [architecture](SYSTEM_ARCHITECTURE.md) for transaction boundaries and future geography work.
 

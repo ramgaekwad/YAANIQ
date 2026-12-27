@@ -33,7 +33,7 @@ class User:
         )
         # Wait for the marketplace itself below, independently of listing images.
         page.set_default_navigation_timeout(NETWORK_TIMEOUT_MS)
-        page.goto("/", wait_until="domcontentloaded")
+        page.goto("/#explore", wait_until="domcontentloaded")
         expect(page.locator(".spot")).to_have_count(8)
         assert self.loads == [200]
         fits(page)
@@ -248,7 +248,7 @@ def test_mobile_nav_with_unread_alerts(profile):
 
 def test_filters_empty_results_and_focus(profile):
     page = profile(360)
-    page.goto("/")
+    page.goto("/#explore")
     search = page.get_by_role("searchbox", name="Search area or station")
     search.fill("not a station")
     expect(page.locator(".empty")).to_be_visible()
@@ -287,7 +287,7 @@ def test_loading_retry_poll_and_modal(profile):
     page.clock.install()
     held = []
     page.route("**/api/market", lambda route: held.append(route), times=1)
-    page.goto("/")
+    page.goto("/#explore")
     expect(page.get_by_text("Loading chargers…")).to_be_visible()
     expect(page.locator("#account")).to_be_disabled()
     held[0].fulfill(status=503, json={"detail": "Temporarily unavailable"})

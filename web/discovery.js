@@ -166,11 +166,13 @@ async function results() {
   searchRequest = null
   searchFailed = false
   const status = $('#search-state')
+  $('#list').removeAttribute('aria-busy')
   status.textContent = ''
   if (!remoteSearch()) return drawResults(matchingUnits())
 
   const request = new AbortController()
   searchRequest = request
+  $('#list').setAttribute('aria-busy','true')
   status.textContent = 'Checking availability…'
   updateFreshness()
   const params = new URLSearchParams()
@@ -202,5 +204,7 @@ async function results() {
     searchFailed = true
     status.textContent = 'Search unavailable. Check your filters or refresh availability.'
     updateFreshness()
+  } finally {
+    if (status.isConnected && !searchRequest) $('#list').removeAttribute('aria-busy')
   }
 }

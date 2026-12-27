@@ -68,7 +68,7 @@ The [PostgreSQL trial](#phase-3-assessment--yaaniq-301-and-302) uses the [implem
 
 The [backfill](../backend/app/repo/backfill_reports.sql) creates one case per historical visit report without replaying alerts. The [trial importer](../backend/app/repo/postgres/import_v4.py) accepts validated v4 through v8 snapshots. It preserves existing moderation data or runs the backfill on v4 data, then installs [PostgreSQL audit protection](../backend/app/repo/postgres/0005_cases.sql). Recreate disposable older trials from their source. SQLite remains the default.
 
-The [inbox worker](../backend/app/repo/deliveries.py) checks for pending work every two seconds. It retries failed transactions after 1, 2, 4 and 8 seconds. The fifth failure requires [manual requeue](../README.md#try-the-phase-4-report-queue). A pending decision blocks later decisions for the same case and recipient so older outcomes cannot overtake newer ones. Other recipients and cases continue independently.
+The [inbox worker](../backend/app/repo/deliveries.py) checks for pending work every two seconds. It retries failed transactions after 1, 2, 4 and 8 seconds. The fifth failure requires [manual requeue](DEMO_GUIDE.md#try-the-phase-4-report-queue). A pending decision blocks later decisions for the same case and recipient so older outcomes cannot overtake newer ones. Other recipients and cases continue independently.
 
 Before rolling back across v6, stop writers, preserve the current database and reconcile holds and undelivered decisions. An earlier server cannot enforce those holds. Never serve an older snapshot that would republish a suspended listing.
 

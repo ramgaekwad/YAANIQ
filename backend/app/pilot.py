@@ -1,5 +1,6 @@
 """T13. Run a deterministic fictional journey and restore drill in a private directory."""
 
+from base64 import b64encode
 from contextlib import closing
 from datetime import datetime
 import json
@@ -12,7 +13,7 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from .core.config import IST
+from .core.config import IST, ROOT
 from .factory import create_market_app
 from .repo.deliveries import drain
 from .repo.market_repo import MarketRepo
@@ -24,6 +25,7 @@ START = datetime(2026, 12, 25, 9, tzinfo=IST)
 END = START.replace(hour=11, minute=45)
 PRESERVED = (
     "stations",
+    "station_photos",
     "station_schedules",
     "station_blackouts",
     "bookings",
@@ -86,6 +88,9 @@ def exercise(path, *, staging=False):
             "stations",
             dict(
                 title="Example Court",
+                photo=b64encode((ROOT / "web/images/terrace.jpg").read_bytes()).decode(
+                    "ascii"
+                ),
                 area=0,
                 plug="Type 2",
                 kw=7,
@@ -95,6 +100,10 @@ def exercise(path, *, staging=False):
             ),
             201,
         )["id"]
+        require(
+            client.get(f"/api/stations/{site}/photo").status_code == 200,
+            "published station photo",
+        )
         slot = dict(station=site, day=now.date().isoformat(), start=10, hours=1)
         visits = []
         for hour in (10, 12):

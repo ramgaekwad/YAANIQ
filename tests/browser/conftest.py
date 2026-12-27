@@ -1,8 +1,10 @@
 """Run the real ASGI app on loopback with a disposable database per test."""
 
+import asyncio
 from datetime import datetime
 import os
 import socket
+import sys
 import threading
 import time
 
@@ -42,9 +44,17 @@ def server(tmp_path, market_clock, trial_repo, request):
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
         server = uvicorn.Server(uvicorn.Config(app, log_level="error", ws="none"))
-        thread = threading.Thread(
-            target=server.run, kwargs={"sockets": [sock]}, daemon=True
-        )
+
+        def run_server():
+            if sys.platform == "win32":
+                # The Windows proactor can hang on shutdown when the browser
+                # closes an in-flight tile or image request (WinError 10054).
+                with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+                    runner.run(server.serve(sockets=[sock]))
+            else:
+                server.run(sockets=[sock])
+
+        thread = threading.Thread(target=run_server, daemon=True)
         thread.start()
         try:
             deadline = time.monotonic() + 10

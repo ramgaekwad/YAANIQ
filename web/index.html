@@ -11,22 +11,56 @@
   <link rel="icon" href="/images/yaaniq.png">
   <link rel="stylesheet" href="/vendor/maplibre-gl/maplibre-gl.css">
   <link rel="stylesheet" href="/desktop.css">
+  <link rel="stylesheet" href="/finish.css">
 </head>
 
 <body>
   <a class="skip" href="#main">Skip to content</a>
   <header>
-    <a class="brand" href="#explore"><img src="/images/yaaniq.png" alt="">YAANIQ</a>
+    <a class="brand" href="#home" aria-label="YAANIQ home"><img src="/images/yaaniq.png" alt="">YAANIQ</a>
     <nav aria-label="Primary">
-      <a href="#explore">Explore chargers</a>
-      <a href="#bookings">My bookings</a>
-      <a href="#host">Host space</a>
+      <a href="#home">Home</a>
+      <a href="#explore" aria-label="Explore chargers">Explore<span> chargers</span></a>
+      <a href="#bookings" aria-label="My bookings"><span>My </span>bookings</a>
+      <a href="#host" aria-label="Host space">Host<span> space</span></a>
       <a href="#alerts" id="nav-alerts">Alerts</a>
     </nav>
     <button type="button" id="account" disabled>Sign in</button>
   </header>
   <button id="reconnect" hidden>Availability may be out of date. Retry connection</button>
-  <main id="main" tabindex="-1" aria-busy="true"><p role="status">Loading chargers…</p></main>
+  <main id="main" tabindex="-1" aria-busy="true"><p class="loading" role="status">Loading chargers…</p></main>
+  <template id="welcome">
+    <section class="intro" aria-labelledby="home-title">
+      <img src="/images/home-charge.jpg" alt="" fetchpriority="high">
+      <div class="intro-copy">
+        <div class="eyebrow"><span data-symbol="pin"></span>Pune, India · Demo</div>
+        <h1 id="home-title">EV charging,<br><em>closer to home.</em></h1>
+        <p>Reserve time at a nearby charger or share your own with drivers in your neighbourhood.</p>
+        <div class="home-actions">
+          <a href="#explore" class="primary">Find a charger <span data-symbol="arrow"></span></a>
+          <a href="#host"><span data-symbol="home"></span> Host a charger</a>
+        </div>
+      </div>
+      <small>Illustrative photo</small>
+    </section>
+    <section class="steps" aria-labelledby="steps-title">
+      <h2 id="steps-title">How YAANIQ works</h2>
+      <ol>
+        <li><span data-symbol="pin"></span><div><h3>Find a match</h3><p>Compare nearby spots by connector, power and hourly rate.</p></div></li>
+        <li><span data-symbol="clock"></span><div><h3>Reserve a time</h3><p>Pick a slot, check the estimate and track host approval in My bookings.</p></div></li>
+        <li><span data-symbol="bolt"></span><div><h3>Check in</h3><p>At a hosted charger, show your arrival code to start a simulated visit.</p></div></li>
+      </ol>
+    </section>
+    <section class="questions" aria-labelledby="questions-title">
+      <div><h2 id="questions-title">Common questions</h2><p>These Pune listings are fictional. Use demo details only.</p></div>
+      <div>
+        <details><summary>Can I charge a real vehicle?</summary><p>No. This demo lets you try a reservation and simulated visit. Public stations are view-only. Instant demo bookings skip host check-in.</p></details>
+        <details><summary>How much will a booking cost?</summary><p>Multiply the hourly rate by your reserved hours. At ₹60 per hour, two hours cost an estimated ₹120. YAANIQ handles no payments, and no money changes hands in the demo.</p></details>
+        <details><summary>How do I host a charger?</summary><p>Sign in to <a href="#host">Host space</a>, choose List a charger and set your connector, price and opening hours. You can add a photo and review each request.</p></details>
+        <details><summary>Can I cancel a reservation?</summary><p>Open <a href="#bookings">My bookings</a> before the scheduled start and choose Cancel. Once a visit starts, it cannot be cancelled.</p></details>
+      </div>
+    </section>
+  </template>
   <dialog aria-modal="true" aria-labelledby="dialog-title"></dialog>
   <div id="toast" role="status" aria-live="polite"></div>
   <script defer src="/vendor/maplibre-gl/maplibre-gl.js"></script>

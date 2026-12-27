@@ -33,7 +33,7 @@ From the repository root with the [marketplace dependencies](../README.md#run-th
 
 The [drill](../backend/app/pilot.py) creates its own private temporary directory, visit key and five fictional accounts. It drives the actual API in process with a controlled IST clock. A successful run prints a JSON report with `recovery` set to `passed`, two delivered alerts, five numerator/denominator pairs and `decision` set to `defer`. An unexpected comparison or HTTP response stops the run. Never interpret a successful simulation as an approval.
 
-1. The host publishes one attended Type 2 listing. The driver requests three slots. The host accepts two. Another driver attempts an occupied time and receives a conflict.
+1. The host publishes one attended Type 2 listing with a sample photo. The drill checks that the photo is available and compares the saved image bytes after recovery. The driver requests three slots. The host accepts two. Another driver attempts an occupied time and receives a conflict.
 2. Both participants see the same completed visit and original estimate. A second code is live when the backup is taken. The host has a pending fictional review.
 3. The driver reports a connector discrepancy. Support assigns the case and the reviewer suspends the listing. The outstanding request is declined. Two inbox deliveries remain queued while the worker is stopped.
 4. Once clients stop writing, the drill validates a SQLite backup against the complete source dump. It simulates a failed release by removing the hold **only in a disposable candidate copy**. It discards that candidate and recovers the pre-change snapshot to a fresh path.
@@ -51,7 +51,7 @@ To operate the interactive server, use an existing locally trusted development c
 
 1. Open [readiness](https://127.0.0.1:8443/readyz). Wait for HTTP 200 and `ready` set to `true`. Stop if the certificate fails validation. Open the [local rehearsal](https://127.0.0.1:8443/) in separate browser profiles.
 2. Select **Rehearsal → Test guide** in the header. Use fictional usernames and unique test passwords. Follow the host and driver steps. The server runs on the current IST clock. Use the automated drill for a visit with no waiting.
-3. For report handling, follow the [staff walkthrough](../README.md#try-the-phase-4-report-queue). Replace `market.sqlite3` in **every** staff command with the temporary path printed by the staging server. Keep the server running while you use those commands.
+3. For report handling, follow the [staff walkthrough](DEMO_GUIDE.md#try-the-phase-4-report-queue). Replace `market.sqlite3` in **every** staff command with the temporary path printed by the staging server. Keep the server running while you use those commands.
 4. Choose the walkthrough step and outcome in **Test guide**. Read the generated note to the facilitator. The guide stores nothing and closes with Escape. The facilitator can record aggregate counts by step and result only. Keep codes, accounts and screenshots of private views out of feedback.
 5. Stop with Ctrl+C. A normal exit removes the staging directory. Start again for a clean run. After an abrupt process or machine failure, treat any leftover folder as private and keep it offline. Do not reuse it as the next staging database.
 

@@ -58,7 +58,13 @@ async function api(path, body, method = 'POST', signal, key) {
     if (key) opts.headers['Idempotency-Key'] = key
     opts.body = JSON.stringify(body)
   }
-  const res = await fetch('/api/' + path, opts)
+  let res
+  try {
+    res = await fetch('/api/' + path, opts)
+  } catch (error) {
+    if (error.name === 'AbortError') throw error
+    throw Error(method === 'GET' ? 'Could not connect. Refresh and try again.' : 'Connection lost. Refresh to check whether your change was saved.')
+  }
   const json = await res.json().catch(() => ({}))
   if (!res.ok) throw Object.assign(Error(typeof json.detail === 'string' ? json.detail : 'Check your form entries.'), {status: res.status})
   return json
@@ -104,7 +110,7 @@ async function refresh(background = false) {
       notify('Refresh failed. Availability may be out of date.')
     }
     else {
-      main.innerHTML = '<section class="dash"><p role="alert">Could not load chargers.</p><button id="retry">Retry</button></section>'
+      main.innerHTML = '<section class="dash"><p role="alert">Could not load chargers. Check your connection and try again.</p><button id="retry">Retry</button></section>'
       $('#retry').onclick = () => refresh()
     }
   } finally {
@@ -144,9 +150,16 @@ function updateNavBadge() {
 
 function render() {
   if (!data) return
-  const hash = location.hash.slice(1)
-  page = ['host', 'bookings', 'alerts', 'operations', 'reviews'].includes(hash) ? hash : 'explore'
-  document.querySelectorAll('nav a').forEach(a => a.classList.toggle('active', a.hash === '#' + page))
+  const hash = location.hash.slice(1) || 'home'
+  page = ['home', 'host', 'bookings', 'alerts', 'operations', 'reviews'].includes(hash) ? hash : 'explore'
+  document.querySelectorAll('nav a').forEach(a => {
+    const current = a.hash === '#' + page
+    a.classList.toggle('active', current)
+    if (current) a.setAttribute('aria-current', 'page')
+    else a.removeAttribute('aria-current')
+  })
+  const currentLink = document.querySelector('nav a.active')
+  document.title = (currentLink?.getAttribute('aria-label') || currentLink?.firstChild.textContent.trim() || 'Staff') + ' · YAANIQ'
   $('#account').textContent = data.user || 'Sign in'
   updateNavBadge()
   main.dataset.page = page
@@ -155,6 +168,13 @@ function render() {
     searchRequest = null
     clearNearby()
     disposeMap()
+    if (page === 'home') {
+      if (!$('#home-title')) {
+        main.replaceChildren($('#welcome').content.cloneNode(true))
+        main.querySelectorAll('[data-symbol]').forEach(el => { el.innerHTML = icon(el.dataset.symbol) })
+      }
+      return
+    }
     dashboard()
     syncWriteControls()
     return
@@ -164,9 +184,9 @@ function render() {
   const maxDay = new Date(Date.parse(today) + 7 * 86400000).toISOString().slice(0, 10)
   // Keep the map, its WebGL context and the user's viewport across refreshes.
   const previousMap = $('#map')
-  main.innerHTML = `<div class="top">
+  main.innerHTML = `<div class="top" role="search" aria-label="Find a charger">
   <div class="search-row">
-  <div class="search place-field">${icon('search')}<input type="search" autocomplete="off" placeholder="Station, street or landmark in Pune" aria-label="Search area or station" value="${esc(query)}"></div>
+  <div class="search place-field">${icon('search')}<input type="search" autocomplete="off" placeholder="Search Pune" title="Search by station, street or landmark in Pune" aria-label="Search area or station" value="${esc(query)}"></div>
   <input id="date" type="date" aria-label="Charging date" min="${today}" max="${maxDay}" value="${slot.day || ''}">
   <select id="time" aria-label="Charging time">${options([['','Any time'], ...Array.from({length:24}, (_,i)=>[i,hour(i)])],slot.time)}</select>
   <select id="duration" aria-label="Charging duration">${options([1,2,3,4].map(i=>[i,i+' hr']),slot.hours)}</select>
@@ -272,12 +292,18 @@ function drawResults(found) {
   }
   $('.count').textContent = items.length + ' charging spot' + (items.length === 1 ? '' : 's') + ' · Demo listings'
   $('#list').innerHTML = items.map(s => `<button type="button" class="spot" data-spot="${esc(s.key)}">
-  <img class="thumb" src="${photo(s)}" alt="">
+  <img class="thumb" src="${photo(s)}" alt="${s.photo_revision ? 'Host photo' : 'Illustrative photo'}">
   <span class="detail"><strong>${esc(s.title + s.unitLabel)}</strong>${reviewBadge(s)}<small>${data.areas[s.area]} · ${s.kind}${s.distance != null ? ' · ~' + (nearby ? s.distance.toFixed(1) : s.distance) + ' km' : ''}</small><span class="tag">${s.unavailable ? 'Occupied' : s.kind === 'Public' ? 'View only' : s.instant ? 'Instant booking' : 'Host approval'}</span>
   <span class="spec">${icon('plug')}${s.plug} <b>·</b> ${icon('bolt')}${s.kw} kW${s.buffer_minutes ? ` <b>·</b> ${s.buffer_minutes}m buffer` : ''}</span></span>
   <span class="price">₹${s.price}<small>/hr est.</small><span>${icon('arrow')}</span></span></button>`).join('') || (nearby
     ? `<p class="empty">No matching Pune demo chargers within ${nearby.radius} km. Increase the radius, change filters or clear location.</p>`
     : '<p class="empty">No matching chargers. Try a different area or plug.</p>')
+  if (!items.length) {
+    const reset = document.createElement('button')
+    reset.textContent = 'Clear filters'
+    reset.onclick = () => { $('#reset').click(); $('input[type=search]').focus() }
+    $('#list .empty').append(reset)
+  }
   drawPins()
 }
 
@@ -349,7 +375,7 @@ function submit(fn) {
     if (pending) return
     pending = true
     const btn = $('dialog form button.primary')
-    if (btn) btn.disabled = true
+    if (btn) { btn.disabled = true; btn.setAttribute('aria-busy', 'true') }
     $('.error').textContent = ''
     try {
       await fn(Object.fromEntries(new FormData(e.target)))
@@ -357,6 +383,7 @@ function submit(fn) {
       if (e.target.isConnected) $('.error').textContent = error.message
     } finally {
       pending = false
+      btn?.removeAttribute('aria-busy')
       if (btn && document.contains(btn)) btn.disabled = !!$('#quote-copy') && availabilityStale()
     }
   }
@@ -463,7 +490,7 @@ function booking(s) {
     bookingTab = 'All'
     location.hash = 'bookings'
     await refresh()
-    notify('Booking ' + result.status.toLowerCase())
+    notify(result.status === 'Requested' ? 'Request sent. Check My bookings for host approval.' : 'Booking confirmed')
   })
 }
 
@@ -617,9 +644,9 @@ function dashboard() {
     main.innerHTML = `<section class="dash" aria-label="In-app alerts"><div class="city">${icon('pin')} Pune demo</div><h1>Alerts</h1>
     ${!data.user ? '<p>Sign in to view your notifications.</p><button type="button" class="primary" id="enter">Sign in</button>' :
       `<div class="dash-bar"><p>Reservation updates appear here automatically.</p>${notes.some(n => !n.read_at) ? '<button type="button" data-action="notifications/read-all">Mark all read</button>' : ''}</div>` +
-      (notes.map(n => `<article class="${n.read_at ? 'read' : 'unread'}"><div><small>${esc(n.created_at.slice(0, 16).replace('T', ' '))} IST · ${n.read_at ? 'Read' : 'Unread'}</small><p>${esc(n.message)}</p>${data.bookings.some(b => b.id === n.booking_id) ? `<button data-booking="${n.booking_id}">View booking</button>` : ''}</div>${n.read_at ? '' : `<button type="button" data-action="notifications/${n.id}/read">Mark read</button>`}</article>`).join('') || '<p>No notifications yet.</p>')}
+      (notes.map(n => `<article class="${n.read_at ? 'read' : 'unread'}"><div><small>${esc(n.created_at.slice(0, 16).replace('T', ' '))} IST · ${n.read_at ? 'Read' : 'Unread'}</small><p>${esc(n.message)}</p>${data.bookings.some(b => b.id === n.booking_id) ? `<button data-booking="${n.booking_id}">View booking</button>` : ''}</div>${n.read_at ? '' : `<button type="button" data-action="notifications/${n.id}/read">Mark read</button>`}</article>`).join('') || '<p class="blank">No notifications yet. Booking requests and replies will appear here.</p>')}
     </section>`
-    if ($('#enter')) $('#enter').onclick = () => auth()
+    if ($('#enter')) $('#enter').onclick = e => { lastTrigger = e.currentTarget; auth() }
     return
   }
 
@@ -636,6 +663,13 @@ function dashboard() {
     if (tab === 'Upcoming' || tab === 'Booking requests') return isUpcoming(b)
     return true
   })
+  const emptyBookings = ({
+    History: 'No past reservations yet. Finished, cancelled and expired bookings will appear here.',
+    'Active sessions': 'No simulated visits in progress. Check in a confirmed driver to begin.',
+    Active: 'No simulated visits in progress. Check your upcoming reservations before arrival.',
+    'Booking requests': 'No upcoming requests. Drivers can request time at your published stations.',
+    Upcoming: 'No upcoming reservations.'
+  })[tab] || (host ? 'No reservations yet. New requests appear here when a driver chooses your station.' : 'No reservations yet.')
   const showStations = host && ['Overview','My charging stations','Availability'].includes(tab)
   const showBookings = !host || tab === 'Overview' || !showStations
   const title = host ? 'Host space' : 'My bookings'
@@ -644,15 +678,15 @@ function dashboard() {
   <div class="workspace"><div class="city">${icon('pin')} Pune, Maharashtra</div>
   <div class="dash-bar"><h1>${host && data.user && tab !== 'Overview' ? tab : title}</h1>
   ${showStations && data.user ? '<button type="button" class="primary" id="publish">+ List a charger</button>' : ''}</div>
-  ${!data.user ? '<p>Sign in to view your ' + (host ? 'listings and requests' : 'reservations') + '.</p><button type="button" class="primary" id="enter">Sign in</button>' :
+  ${!data.user ? '<p>Sign in to ' + (host ? 'list a charger, set your hours and manage requests' : 'track your reservations and simulated visits') + '.</p><button type="button" class="primary" id="enter">Sign in</button>' :
     (tab === 'Overview' ? `<div class="metrics">${[['Listed chargers',listings.filter(s=>s.enabled && !s.holds?.length).length],['Pending requests',bookings.filter(b=>b.status === 'Requested').length],['Active sessions',bookings.filter(b=>b.status === 'Active').length]].map(([label,n]) => `<div>${label}<b>${n}</b></div>`).join('')}</div>` : '') +
     (showStations ? `<h2>Charging stations</h2>` + (listings.map(s => `<article><img class="thumb" alt="" src="${photo(s)}"><div><strong>${esc(s.title)}</strong>${reviewBadge(s)}<p>${data.areas[s.area]} · ₹${s.price}/hr est. · ${s.holds?.length ? (s.enabled ? 'Suspended' : 'Paused and suspended') : (s.enabled ? 'Listed' : 'Paused')} · ${hour(s.opens)}–${hour(s.closes)} IST</p>${holdSummary(s)}</div>
-    <div class="actions"><button data-edit="${s.id}">Edit</button><button data-review="${s.id}">Listing review</button><button data-schedule="${s.id}">Schedule</button>${data.unit_editor ? `<button data-units="${s.id}">Units (${s.units.length})</button>` : ''}${data.demo_arrivals ? `<button data-entrance="${s.id}">Demo entrance</button>` : ''}${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button data-archive="${s.id}">Archive</button></div></article>`).join('') || '<p>No stations yet.</p>') : '') +
-    (showBookings ? `<h2>Reservations</h2><p class="quote-note">Estimated costs only. Arrange payment directly with the host outside YAANIQ.</p>` +
-    (shown.map(visitCard).join('') || '<p>No reservations here yet.</p>') : '')}
+    <div class="actions"><button data-edit="${s.id}">Edit</button><button data-review="${s.id}">Listing review</button><button data-schedule="${s.id}">Schedule</button>${data.unit_editor ? `<button data-units="${s.id}">Units (${s.units.length})</button>` : ''}${data.demo_arrivals ? `<button data-entrance="${s.id}">Demo entrance</button>` : ''}${action('stations/' + s.id + '/' + (s.enabled ? 'pause' : 'resume'), s.enabled ? 'Pause' : 'Resume')}<button data-archive="${s.id}">Archive</button></div></article>`).join('') || '<p class="blank">No stations yet. Choose “List a charger” above to set your hours and hourly rate.</p>') : '') +
+    (showBookings ? `<h2>Reservations</h2><p class="quote-note">Visits are simulated. Estimated costs only. Arrange payment directly with the host outside YAANIQ.</p>` +
+    (shown.map(visitCard).join('') || `<p class="blank">${emptyBookings}${host ? '' : ' <a href="#explore">Find a charger</a> to plan a visit.'}</p>`) : '')}
   </div></section>`
   updateTimers()
-  if ($('#enter')) $('#enter').onclick = () => auth()
+  if ($('#enter')) $('#enter').onclick = e => { lastTrigger = e.currentTarget; auth() }
   if ($('#publish')) $('#publish').onclick = e => publish(e.currentTarget)
 }
 
@@ -662,7 +696,7 @@ document.onclick = async e => {
   try {
     if ('close' in d) closeModal()
     if (b.id === 'account') {
-      if (!data?.user) return auth(false)
+      if (!data?.user) { lastTrigger = b; return auth(false) }
       const staff = reviewMenu(data.staff_roles)
       popup(esc(data.user), staff + '<button type="button" class="primary" data-action="logout">Sign out</button>', b)
     }
@@ -721,6 +755,9 @@ document.onclick = async e => {
       if (d.action.endsWith('/cancel') && !confirm('Cancel this reservation?')) return
       pending = true
       await api(d.action, {})
+      const success = {accept:'Booking confirmed', decline:'Request declined', cancel:'Reservation cancelled', pause:'Listing paused', resume:'Listing visible again', logout:'Signed out', 'read-all':'All alerts marked as read'}
+      const message = success[d.action.split('/').pop()]
+      if (message) notify(message)
       closeModal()
       if (d.action === 'logout') {
         authEpoch++
@@ -748,10 +785,22 @@ modal.addEventListener('cancel', e => {
   if (!pending) closeModal()
 })
 
+$('.skip').onclick = e => {
+  e.preventDefault()
+  const target = main.querySelector('.top, h1') || main
+  target.tabIndex = -1
+  target.focus()
+}
 window.onhashchange = () => {
   clearOperations()
-  if (stopEntrance || $('#directions') || $('#host-pin')) closeModal()
+  if (modal.open) closeModal()
   render()
+  window.scrollTo(0, 0)
+  const target = main.querySelector('.top, h1')
+  if (target) {
+    target.tabIndex = -1
+    target.focus({preventScroll:true})
+  }
 }
 window.addEventListener('pagehide', () => {
   clearOperations()

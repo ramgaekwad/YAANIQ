@@ -23,8 +23,8 @@ jobs:
         run: python -m pip install --upgrade pip && pip install -r backend/market-requirements.txt -r backend/dev-requirements.txt
       - name: Check marketplace Python
         run: |
-          ruff check backend/app backend/market.py tests
-          ruff format --check backend/app backend/market.py tests
+          ruff check backend tests
+          ruff format --check backend tests
       - name: Check browser JS syntax
         run: |
           node --check web/market.js

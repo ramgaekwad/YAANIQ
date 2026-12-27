@@ -30,6 +30,22 @@ MANIFEST
 venv/
 .venv/
 market.sqlite3*
+# Local app data, ephemeral test artifacts and HTTPS credentials
+*.sqlite*
+*.db
+*.db-wal
+*.db-shm
+*.bak
+*.log
+*.pem
+*.key
+*.pfx
+*.p12
+.release-*/
+.pytest_cache/
+.ruff_cache/
+playwright-report/
+test-results/
 env/
 ENV/
 env.bak/

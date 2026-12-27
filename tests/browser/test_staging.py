@@ -89,7 +89,7 @@ def test_guide_and_local_only_browser(browser, stage):
                 route.abort()
 
         page.route("**/*", local_only)
-        page.goto(stage)
+        page.goto(stage + "#explore")
         expect(page.locator(".spot")).to_have_count(8)
         expect(page.locator("#locate")).to_be_hidden()
         expect(page.locator("#map")).to_have_attribute("data-mode", "illustration")

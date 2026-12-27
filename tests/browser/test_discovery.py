@@ -43,7 +43,7 @@ def keys(page, selector):
 def test_unit_map_and_list(profile, width):
     page = profile(width)
     page.route("**/api/market", market_fixture)
-    page.goto("/")
+    page.goto("/#explore")
     expect(page.locator("#map")).to_have_attribute("data-state", "ready")
     a, b = [u["unit_id"] for u in EXAMPLE["site"]["units"]]
     assert keys(page, ".spot") == keys(page, ".pin") == [a, b]
@@ -76,7 +76,7 @@ def test_map_failure_and_retry(profile):
     page = profile(1280)
     page.route("**/api/market", market_fixture)
     page.route("**/pune.svg", lambda r: r.abort(), times=1)
-    page.goto("/")
+    page.goto("/#explore")
     expect(page.locator("#map-fallback")).to_be_visible()
     page.select_option("#plug", "CCS2")
     page.locator(".spot").click()
@@ -95,7 +95,7 @@ def test_stale_booking_dialog(profile):
     page = profile(1280)
     page.clock.install()
     page.route("**/api/market", market_fixture)
-    page.goto("/")
+    page.goto("/#explore")
     page.locator(".spot").last.click()
     expect(page.locator("dialog .primary")).to_be_enabled()
     page.clock.fast_forward(61000)
@@ -109,7 +109,7 @@ def test_stale_booking_dialog(profile):
 
 def test_book_from_list_with_map_offline(profile):
     page = profile(1280)
-    page.goto("/")
+    page.goto("/#explore")
     response = page.request.post(
         "/api/account/register", data={"name": "mapdriver", "password": "fictional"}
     )
@@ -126,7 +126,7 @@ def test_book_from_list_with_map_offline(profile):
 def test_late_refresh_cannot_replace_new_data(profile):
     page = profile(1280)
     page.route("**/api/market", market_fixture)
-    page.goto("/")
+    page.goto("/#explore")
     expect(page.locator(".spot")).to_have_count(2)
     held = []
     page.route("**/api/market", lambda route: held.append(route), times=1)
@@ -172,7 +172,7 @@ def test_schedule_filters_share_one_result_set(profile, case):
         )
 
     page.route("**/api/market", snapshot)
-    page.goto("/")
+    page.goto("/#explore")
     page.fill("#date", day)
     page.select_option("#time", "12")
     page.click("#search")
@@ -182,7 +182,7 @@ def test_schedule_filters_share_one_result_set(profile, case):
 
 def test_live_radius_and_failure(profile):
     page = profile(1280)
-    page.goto("/")
+    page.goto("/#explore")
     page.click("#advanced")
     page.select_option("dialog [name=area]", "0")
     page.select_option("dialog [name=radius]", "2")
@@ -225,7 +225,7 @@ def background_style(route):
 def test_street_map(profile, width):
     page = profile(width, street=True)
     page.route(STYLE, background_style)
-    page.goto("/")
+    page.goto("/#explore")
     panel = page.locator("#map")
     expect(panel).to_have_attribute("data-state", "ready", timeout=12000)
     expect(panel).to_have_attribute("data-mode", "street")
@@ -261,7 +261,7 @@ def test_street_map_outage_and_retry(profile):
     page = profile(1280, street=True)
     page.route(STYLE, background_style)
     page.route(STYLE, lambda route: route.abort(), times=1)
-    page.goto("/")
+    page.goto("/#explore")
     panel = page.locator("#map")
     expect(panel).to_have_attribute("data-mode", "illustration")
     page.get_by_role("searchbox").fill("Palm Court")
@@ -278,7 +278,7 @@ def test_street_shared_units(profile):
     page = profile(1280, street=True)
     page.route("**/api/market", market_fixture)
     page.route(STYLE, background_style)
-    page.goto("/")
+    page.goto("/#explore")
     expect(page.locator("#map")).to_have_attribute("data-state", "ready", timeout=12000)
     expect(page.locator("#map")).to_have_attribute("data-mode", "street")
     expect(page.locator(".pin-group")).to_have_count(1)
@@ -308,7 +308,7 @@ def test_street_tile_failure_preserves_search(profile):
         ),
     )
     with page.expect_request("https://tiles.openfreemap.org/test/**"):
-        page.goto("/")
+        page.goto("/#explore")
     expect(page.locator("#map")).to_have_attribute("data-mode", "illustration")
     page.get_by_role("searchbox").fill("Riverside")
     page.click(".spot")
@@ -327,7 +327,7 @@ def test_nearby_private_search(profile, width, street):
     page.context.grant_permissions(["geolocation"])
     requests = []
     page.on("request", lambda r: requests.append((r.url, r.post_data)))
-    page.goto("/")
+    page.goto("/#explore")
     expect(page.locator("#map")).to_have_attribute("data-state", "ready", timeout=12000)
     expect(page.locator("#near-radius")).to_be_hidden()
     expect(page.locator(".spot")).to_have_count(8)
@@ -378,7 +378,7 @@ def test_nearby_error_keeps_manual_search(profile, code, message):
       window.called = true
       fail({{code:{code}}})
     }}""")
-    page.goto("/")
+    page.goto("/#explore")
     expect(page.locator("#locate")).to_be_visible()
     assert not page.evaluate("window.called")
     page.click("#locate")
@@ -397,7 +397,7 @@ def test_nearby_late_response(profile, cancel):
     page.add_init_script(
         "navigator.geolocation.getCurrentPosition = ok => { window.completeFix = ok }"
     )
-    page.goto("/")
+    page.goto("/#explore")
     page.click("#locate")
     expect(page.locator("#locate")).to_contain_text("Cancel")
     page.click(cancel)
@@ -415,7 +415,7 @@ def test_nearby_outside_pune_and_manual_centre(profile):
     page = profile(390)
     page.context.grant_permissions(["geolocation"])
     page.context.set_geolocation({"latitude": 0, "longitude": 0, "accuracy": 2500})
-    page.goto("/")
+    page.goto("/#explore")
     page.click("#locate")
     expect(page.locator(".empty")).to_contain_text("within 10 km")
     expect(page.locator("#location-state")).to_contain_text("accuracy is low")
@@ -443,7 +443,7 @@ def test_pune_places_and_route(profile, width, street):
         page.route(STYLE, background_style)
     seen = []
     page.on("request", lambda req: seen.append(req.url))
-    page.goto("/")
+    page.goto("/#explore")
     search = page.get_by_role("searchbox")
     search.fill("Pune Junct")
     expect(page.locator(".suggestions [role=option]").first).to_contain_text(
@@ -522,7 +522,7 @@ def test_host_pin_saves_only_area(profile):
 def test_pune_extract_missing_preserves_directory(profile):
     page = profile(390)
     page.route("**/data/pune.json.gz", lambda r: r.abort())
-    page.goto("/")
+    page.goto("/#explore")
     page.get_by_role("searchbox").fill("Riverside")
     expect(page.locator(".suggestions")).to_contain_text("unavailable")
     page.keyboard.press("Escape")
@@ -535,7 +535,7 @@ def test_pune_extract_missing_preserves_directory(profile):
 
 def test_pune_route_rules_and_geocoding(profile):
     page = profile(1280)
-    page.goto("/")
+    page.goto("/#explore")
     result = page.evaluate(
         """() => {
           const a = [73.88,18.54], b = [73.89,18.54], c = [73.90,18.54], d = [73.89,18.55]
@@ -566,7 +566,7 @@ def test_pune_route_rules_and_geocoding(profile):
 
 def test_pune_routes_connect_all_demo_areas(profile):
     page = profile(1280)
-    page.goto("/")
+    page.goto("/#explore")
     page.wait_for_selector(".spot")
     missing = page.evaluate(
         """async () => {

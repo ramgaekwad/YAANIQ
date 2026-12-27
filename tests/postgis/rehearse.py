@@ -1,6 +1,8 @@
 """Opt-in assessment. Run with python -m pytest tests/postgis/rehearse.py."""
 
+from base64 import b64encode
 from contextlib import closing
+from io import BytesIO
 from datetime import datetime
 import json
 from pathlib import Path
@@ -9,6 +11,7 @@ import subprocess
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
+from PIL import Image
 
 from backend.app.repo.postgres.import_v4 import read_snapshot, import_script
 from backend.market import IST
@@ -40,7 +43,7 @@ def sql(statement, *, fail=False):
         ],
         input=statement,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
         timeout=45,
     )
     if fail:
@@ -66,8 +69,11 @@ def populate(path):
 
         send("account/register", name="host", password="fictional")
         host = client.cookies["yaaniq_session"]
+        picture = BytesIO()
+        Image.new("RGB", (32, 24), "teal").save(picture, "PNG")
         station = send(
             "stations",
+            photo=b64encode(picture.getvalue()).decode("ascii"),
             title="Example Home",
             area=0,
             plug="Type 2",
@@ -138,6 +144,7 @@ def test_import_and_restore(tmp_path, monkeypatch):
         db.backup(saved)
     rows = read_snapshot(source)
     assert rows == read_snapshot(backup)
+    assert len(rows["station_photos"]) == 1
     assert (
         len(rows["listing_holds"]) == 1
         and rows["listing_holds"][0]["released_at"] is None
